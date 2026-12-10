@@ -106,6 +106,148 @@
     return `${sign}${rounded} ${units[unit]}`;
   }
 
+  function formatSystemBytes(bytes) {
+    return Number.isFinite(bytes) ? formatDataSize(bytes / Math.pow(1024, 3)) : '—';
+  }
+
+  function formatUptime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '—';
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const english = document.documentElement.lang === 'en';
+    if (days > 0) return `${days}${english ? 'd' : 'j'} ${hours}h`;
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return `${hours}h ${minutes}m`;
+  }
+
+  function attachLiveSystemUpdates() {
+    const root = document.querySelector('[data-live-system-url]');
+    if (!root) return;
+
+    const status = root.querySelector('[data-system-live-status]');
+    let inFlight = false;
+    const setMetric = (key, value, percent) => {
+      const valueEl = root.querySelector(`[data-system-value="${key}"]`);
+      if (valueEl) valueEl.textContent = value;
+      const percentEl = root.querySelector(`[data-system-percent="${key}"]`);
+      if (percentEl) percentEl.textContent = Number.isFinite(percent) ? `${Math.round(percent)}%` : '—';
+      const bar = root.querySelector(`[data-system-bar="${key}"]`);
+      if (bar) {
+        const boundedPercent = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;
+        const level = boundedPercent >= 95 ? 'quota-bar-danger' : (boundedPercent >= 80 ? 'quota-bar-warning' : '');
+        bar.style.width = `${boundedPercent}%`;
+        bar.classList.toggle('quota-bar-warning', level === 'quota-bar-warning');
+        bar.classList.toggle('quota-bar-danger', level === 'quota-bar-danger');
+      }
+    };
+
+    const poll = async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const response = await fetch(root.dataset.liveSystemUrl, {
+          cache: 'no-store',
+          headers: { Accept: 'application/json' }
+        });
+        if (!response.ok) throw new Error(`System metrics request failed (${response.status}).`);
+        const data = await response.json();
+
+        setMetric('cpu', Number.isFinite(data.cpuPercent) ? `${Math.round(data.cpuPercent)}%` : '—', data.cpuPercent);
+        ['memory', 'swap', 'storage'].forEach((key) => {
+          const metric = data[key];
+          setMetric(
+            key,
+            metric ? `${formatSystemBytes(metric.usedBytes)} / ${formatSystemBytes(metric.totalBytes)}` : '—',
+            metric ? metric.percent : null
+          );
+        });
+        setMetric('load', Array.isArray(data.loadAverage)
+          ? data.loadAverage.map((value) => Number(value).toFixed(2)).join(' / ')
+          : '—');
+        setMetric('uptime', formatUptime(data.uptimeSeconds));
+
+        if (Array.isArray(data.services)) {
+          const services = new Map(data.services.map((service) => [service.key, service.active]));
+          root.querySelectorAll('[data-system-service-key]').forEach((element) => {
+            const active = services.get(element.dataset.systemServiceKey);
+            if (typeof active !== 'boolean') return;
+            element.textContent = active ? element.dataset.activeLabel : element.dataset.inactiveLabel;
+            element.classList.toggle('is-active', active);
+            element.classList.toggle('is-inactive', !active);
+          });
+        }
+
+        if (status && Number.isFinite(data.sampledAt)) {
+          status.classList.remove('is-error');
+          const sampledTime = new Intl.DateTimeFormat(document.documentElement.lang, {
+            hour: '2-digit', minute: '2-digit', second: '2-digit'
+          }).format(new Date(data.sampledAt * 1000));
+          status.textContent = `${root.dataset.systemUpdatedLabel} ${sampledTime}`;
+        }
+      } catch (error) {
+        if (status) {
+          status.classList.add('is-error');
+          status.textContent = root.dataset.systemErrorLabel;
+        }
+        console.error('Live system metrics refresh failed:', error);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    poll();
+    window.setInterval(poll, 10000);
+  }
+
+  function attachClientFilters() {
+    document.querySelectorAll('[data-client-filters]').forEach((toolbar) => {
+      if (toolbar.dataset.filtersAttached) return;
+      const panel = toolbar.closest('.panel');
+      const table = panel && panel.querySelector('[data-client-filter-table]');
+      if (!table) return;
+      toolbar.dataset.filtersAttached = '1';
+
+      const rows = Array.from(table.querySelectorAll('[data-client-filter-row]'));
+      const relatedRows = new Map();
+      table.querySelectorAll('[data-client-filter-related]').forEach((row) => {
+        const id = row.dataset.clientFilterRelated;
+        if (!relatedRows.has(id)) relatedRows.set(id, []);
+        relatedRows.get(id).push(row);
+      });
+      const search = toolbar.querySelector('[data-client-filter-search]');
+      const statusFilter = toolbar.querySelector('[data-client-filter-status]');
+      const typeFilter = toolbar.querySelector('[data-client-filter-type]');
+      const count = toolbar.querySelector('[data-client-filter-count]');
+      const emptyState = panel.querySelector('[data-client-filter-empty]');
+
+      const applyFilters = () => {
+        const query = search ? search.value.trim().toLocaleLowerCase(document.documentElement.lang) : '';
+        const status = statusFilter ? statusFilter.value : '';
+        const type = typeFilter ? typeFilter.value : '';
+        let visible = 0;
+
+        rows.forEach((row) => {
+          const matches = row.dataset.clientFilterIdentifier.toLocaleLowerCase(document.documentElement.lang).includes(query)
+            && (!status || row.dataset.clientFilterStatus === status)
+            && (!type || row.dataset.clientFilterType === type);
+          row.hidden = !matches;
+          (relatedRows.get(row.dataset.clientFilterRow) || []).forEach((related) => {
+            related.hidden = !matches;
+          });
+          if (matches) visible += 1;
+        });
+
+        if (count) count.textContent = `${count.dataset.countLabel}: ${visible}/${rows.length}`;
+        if (emptyState) emptyState.hidden = visible !== 0;
+      };
+
+      if (search) search.addEventListener('input', applyFilters);
+      if (statusFilter) statusFilter.addEventListener('change', applyFilters);
+      if (typeFilter) typeFilter.addEventListener('change', applyFilters);
+      applyFilters();
+    });
+  }
+
   function updateLiveClientUsage(clients) {
     if (!Array.isArray(clients)) return;
     const rows = new Map();
@@ -230,6 +372,8 @@
     attachPasswordToggles();
     attachActionMenus();
     attachCopyButtons();
+    attachLiveSystemUpdates();
+    attachClientFilters();
     attachLiveUsageUpdates();
   }
 

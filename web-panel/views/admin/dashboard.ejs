@@ -49,6 +49,81 @@
       </div>
     </div>
 
+    <div class="panel server-overview"
+         data-live-system-url="/admin/live-system"
+         data-system-error-label="<%= t('system.live_error') %>"
+         data-system-updated-label="<%= t('system.live_updated') %>">
+      <div class="panel-head">
+        <div>
+          <h2><%= t('system.overview_title') %></h2>
+          <div class="panel-sub"><%= t('system.overview_subtitle') %></div>
+        </div>
+        <div class="server-overview-actions">
+          <span class="system-live-status" data-system-live-status aria-live="polite"><%= t('system.live_waiting') %></span>
+          <a class="btn small subtle" href="/admin/system"><%= t('system.overview_details') %></a>
+        </div>
+      </div>
+
+      <div class="stat-grid server-resource-grid">
+        <div class="stat-card">
+          <div class="stat-label"><%= t('system.resource.cpu') %></div>
+          <div class="stat-value" data-system-value="cpu"><%= serverMetrics.cpuPercent == null ? '—' : serverMetrics.cpuPercent.toFixed(0) + '%' %></div>
+          <div class="quota-bar-track server-metric-bar"><div class="quota-bar-fill" data-system-bar="cpu" style="width:<%= serverMetrics.cpuPercent || 0 %>%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><%= t('system.resource.memory') %></div>
+          <div class="stat-value server-stat-value" data-system-value="memory">
+            <% if (serverMetrics.memory) { %><%= fmtData(serverMetrics.memory.usedBytes / 1073741824) %> / <%= fmtData(serverMetrics.memory.totalBytes / 1073741824) %><% } else { %>—<% } %>
+          </div>
+          <div class="server-stat-hint" data-system-percent="memory"><%= serverMetrics.memory ? serverMetrics.memory.percent.toFixed(0) + '%' : '—' %></div>
+          <div class="quota-bar-track server-metric-bar"><div class="quota-bar-fill" data-system-bar="memory" style="width:<%= serverMetrics.memory ? serverMetrics.memory.percent : 0 %>%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><%= t('system.resource.swap') %></div>
+          <div class="stat-value server-stat-value" data-system-value="swap">
+            <% if (serverMetrics.swap) { %><%= fmtData(serverMetrics.swap.usedBytes / 1073741824) %> / <%= fmtData(serverMetrics.swap.totalBytes / 1073741824) %><% } else { %>—<% } %>
+          </div>
+          <div class="server-stat-hint" data-system-percent="swap"><%= serverMetrics.swap && serverMetrics.swap.percent != null ? serverMetrics.swap.percent.toFixed(0) + '%' : '—' %></div>
+          <div class="quota-bar-track server-metric-bar"><div class="quota-bar-fill" data-system-bar="swap" style="width:<%= serverMetrics.swap ? serverMetrics.swap.percent || 0 : 0 %>%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><%= t('system.resource.storage') %></div>
+          <div class="stat-value server-stat-value" data-system-value="storage">
+            <% if (serverMetrics.storage) { %><%= fmtData(serverMetrics.storage.usedBytes / 1073741824) %> / <%= fmtData(serverMetrics.storage.totalBytes / 1073741824) %><% } else { %>—<% } %>
+          </div>
+          <div class="server-stat-hint" data-system-percent="storage"><%= serverMetrics.storage ? serverMetrics.storage.percent.toFixed(0) + '%' : '—' %></div>
+          <div class="quota-bar-track server-metric-bar"><div class="quota-bar-fill" data-system-bar="storage" style="width:<%= serverMetrics.storage ? serverMetrics.storage.percent : 0 %>%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><%= t('system.resource.load') %></div>
+          <div class="stat-value" data-system-value="load"><%= serverMetrics.loadAverage.map(value => value.toFixed(2)).join(' / ') %></div>
+          <div class="server-stat-hint"><%= t('system.resource.load_hint') %></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><%= t('system.resource.uptime') %></div>
+          <div class="stat-value server-stat-value" data-system-value="uptime"><%= Math.floor(serverMetrics.uptimeSeconds / 86400) %>j <%= Math.floor((serverMetrics.uptimeSeconds % 86400) / 3600) %>h</div>
+          <div class="server-stat-hint"><%= t('system.resource.uptime_hint') %></div>
+        </div>
+      </div>
+
+      <div class="server-services">
+        <div class="server-services-heading"><h3><%= t('system.services_title') %></h3><span><%= t('system.services_admin_only') %></span></div>
+        <div class="server-service-grid">
+          <% serverMetrics.services.forEach((service) => { %>
+            <div class="server-service">
+              <span><%= t('system.service.' + service.key) %></span>
+              <span class="service-state <%= service.active ? 'is-active' : 'is-inactive' %>"
+                    data-system-service-key="<%= service.key %>"
+                    data-active-label="<%= t('system.protocols.active') %>"
+                    data-inactive-label="<%= t('system.protocols.inactive') %>">
+                <%= service.active ? t('system.protocols.active') : t('system.protocols.inactive') %>
+              </span>
+            </div>
+          <% }) %>
+        </div>
+      </div>
+    </div>
+
     <div class="panel">
       <div class="panel-head"><h2><%= t('dash.admin.all_resellers') %></h2></div>
       <% if (resellers.length === 0) { %>

@@ -84,7 +84,7 @@ app.get('/lang/:code', (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  if (req.session.role === 'admin') return res.redirect('/admin/system');
+  if (req.session.role === 'admin') return res.redirect('/admin');
   if (req.session.role === 'reseller') return res.redirect('/reseller');
   res.redirect('/login');
 });

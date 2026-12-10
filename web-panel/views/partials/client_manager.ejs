@@ -68,14 +68,39 @@
   <% if (clients.length === 0) { %>
     <div class="empty-state"><%= t('clients.empty') %></div>
   <% } else { %>
+  <div class="client-filter-bar" data-client-filters>
+    <label>
+      <%= t('clients.filter.search') %>
+      <input type="search" data-client-filter-search placeholder="<%= t('clients.filter.search_placeholder') %>" autocomplete="off">
+    </label>
+    <label>
+      <%= t('clients.filter.status') %>
+      <select data-client-filter-status>
+        <option value=""><%= t('clients.filter.all_statuses') %></option>
+        <option value="active"><%= t('clients.status.active') %></option>
+        <option value="locked_manual"><%= t('clients.status.locked_manual') %></option>
+        <option value="locked_expired"><%= t('clients.status.locked_expired') %></option>
+        <option value="locked_reseller"><%= t('clients.status.locked_reseller') %></option>
+      </select>
+    </label>
+    <label>
+      <%= t('clients.filter.type') %>
+      <select data-client-filter-type>
+        <option value=""><%= t('clients.filter.all_types') %></option>
+        <option value="ssh">SSH</option>
+        <option value="zivpn">ZiVPN</option>
+      </select>
+    </label>
+    <span class="client-filter-count" data-client-filter-count data-count-label="<%= t('clients.filter.count') %>" aria-live="polite"></span>
+  </div>
   <div class="table-scroll">
-  <table>
+  <table data-client-filter-table>
     <thead>
       <tr><th><%= t('clients.th.identifier') %></th><th><%= t('clients.th.type') %></th><th><%= t('clients.th.status') %></th><th><%= t('clients.th.connections') %></th><th><%= t('clients.th.quota') %></th><th><%= t('clients.th.expiry') %></th><th></th></tr>
     </thead>
     <tbody>
       <% clients.forEach(c => { %>
-      <tr<% if (c.type === 'ssh') { %> data-live-client-id="<%= c.id %>"<% } %>>
+      <tr data-client-filter-row="<%= c.id %>" data-client-filter-identifier="<%= c.identifier %>" data-client-filter-type="<%= c.type %>" data-client-filter-status="<%= c.status %>"<% if (c.type === 'ssh') { %> data-live-client-id="<%= c.id %>"<% } %>>
         <td class="mono"><%= c.identifier %></td>
         <td><%= c.type === 'ssh' ? 'SSH' : 'ZiVPN' %></td>
         <td><span class="pill <%= c.status %>">
@@ -126,7 +151,7 @@
           </div>
         </td>
       </tr>
-      <tr id="conn-<%= c.id %>" class="hidden-edit">
+      <tr id="conn-<%= c.id %>" class="hidden-edit" data-client-filter-related="<%= c.id %>">
         <td colspan="7" class="detail-row-cell" style="background: var(--surface-alt);">
           <div style="display:flex; justify-content:flex-end;">
             <button type="button" class="btn-ghost small" onclick="toggleRow('conn-<%= c.id %>')">✕ <%= t('common.close') %></button>
@@ -174,7 +199,7 @@
 
         </td>
       </tr>
-      <tr id="edit-<%= c.id %>" class="hidden-edit">
+      <tr id="edit-<%= c.id %>" class="hidden-edit" data-client-filter-related="<%= c.id %>">
         <td colspan="7" class="detail-row-cell" style="background: var(--surface-alt);">
           <div style="display:flex; justify-content:flex-end;">
             <button type="button" class="btn-ghost small" onclick="toggleRow('edit-<%= c.id %>')">✕ <%= t('common.close') %></button>
@@ -200,7 +225,7 @@
           </form>
         </td>
       </tr>
-      <tr id="pwd-<%= c.id %>" class="hidden-edit">
+      <tr id="pwd-<%= c.id %>" class="hidden-edit" data-client-filter-related="<%= c.id %>">
         <td colspan="7" class="detail-row-cell" style="background: var(--surface-alt);">
           <div style="display:flex; justify-content:flex-end;">
             <button type="button" class="btn-ghost small" onclick="toggleRow('pwd-<%= c.id %>')">✕ <%= t('common.close') %></button>
@@ -220,6 +245,7 @@
     </tbody>
   </table>
   </div>
+  <div class="empty-state" data-client-filter-empty hidden><%= t('clients.filter.no_results') %></div>
   <% } %>
 </div>
 

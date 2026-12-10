@@ -48,6 +48,7 @@ router.get('/', (req, res) => {
   const activity = audit.recent(null, 10);
   res.render('admin/dashboard', {
     resellers: enriched, protocols: config.PROTOCOLS, activity,
+    serverMetrics: systemInfo.getServerMetrics(),
     error: req.query.error, success: req.query.success
   });
 });
@@ -281,6 +282,11 @@ const protocolManager = require('../lib/protocolManager');
 const trafficMonitor = require('../lib/trafficMonitor');
 const torrentBlock = require('../lib/torrentBlock');
 const systemInfo = require('../lib/systemInfo');
+
+router.get('/live-system', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(systemInfo.getServerMetrics());
+});
 
 router.get('/system', (req, res) => {
   const iface = trafficMonitor.getDefaultInterface();
