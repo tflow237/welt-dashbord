@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
+const protocolManager = require('../lib/protocolManager');
 const systemInfo = require('../lib/systemInfo');
 
 test('memory information is parsed from Linux kB values into bytes', () => {
@@ -28,4 +29,19 @@ test('CPU usage is calculated from elapsed counters and bounded to 0-100%', () =
 test('CPU usage is unavailable when counters do not advance', () => {
   const counters = { total: 1000, idle: 900 };
   assert.equal(systemInfo.calculateCpuPercent(counters, counters), null);
+});
+
+test('dashboard service snapshot includes every protocol status from the system page', () => {
+  const protocolStatuses = [
+    'badvpn', 'udp_custom', 'ssl_tunnel', 'zivpn', 'dnstt', 'pyproxy', 'xui'
+  ].map((key) => ({ key, active: true }));
+  const originalGetProtocolsWithStatus = protocolManager.getProtocolsWithStatus;
+  protocolManager.getProtocolsWithStatus = () => protocolStatuses;
+
+  try {
+    const services = systemInfo.getServiceStatuses();
+    assert.deepEqual(services.slice(2, -1), protocolStatuses);
+  } finally {
+    protocolManager.getProtocolsWithStatus = originalGetProtocolsWithStatus;
+  }
 });

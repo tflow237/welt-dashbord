@@ -5,6 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const { execFileSync } = require('child_process');
+const protocolManager = require('./protocolManager');
 
 let cachedServerIp = null;
 let previousCpuCounters = null;
@@ -105,9 +106,7 @@ function getServiceStatuses() {
   return [
     { key: 'ssh', active: isAnySystemdUnitActive(['ssh.service', 'sshd.service']) },
     { key: 'limiter', active: isSystemdActive('novaxtunnel-limiter.service') },
-    { key: 'haproxy', active: isSystemdActive('haproxy.service') },
-    { key: 'zivpn', active: isSystemdActive('zivpn.service') },
-    { key: 'pyproxy', active: isAnySystemdUnitActive(['pyproxy-socks.service', 'pyproxy-ws.service']) },
+    ...protocolManager.getProtocolsWithStatus(),
     { key: 'web', active: isSystemdActive('novaxpanel.service') }
   ];
 }
@@ -176,5 +175,6 @@ module.exports = {
   parseMeminfo,
   parseCpuCounters,
   calculateCpuPercent,
+  getServiceStatuses,
   getServerMetrics
 };
