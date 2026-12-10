@@ -40,7 +40,7 @@ nova-x-tunnel/
 ├── terminal-panel/                 # Bash interactive SSH menu
 │   ├── install.sh                  # Complete VPS installation
 │   ├── menu.sh                     # Main panel interface (`menu` command)
-│   └── sshd                    # SSH daemon configuration
+│   └── ssh                         # SSH daemon configuration
 │             
 │
 └── web-panel/                      # Node.js Admin/Reseller interface
@@ -119,7 +119,7 @@ sudo bash deploy/install.sh
 
     Non-interactive mode with CLI flags support
 
-    ⚠️ Port Configuration: Nginx runs on a dedicated port (default: 8443) to avoid conflicts with HAProxy on ports 80/443.
+    ⚠️ Port Configuration: The web panel uses port 2045 by default; its Nginx site can coexist with the Edge Stack on ports 80/443.
 
 Access URL: https://panel.yourdomain.com:port
 Web Panel Management
