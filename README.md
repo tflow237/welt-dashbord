@@ -36,7 +36,7 @@ Supported Protocols
 🏗️ Main Architecture
 ```text
 
-nova-x-tunnel/
+TFLOW/
 ├── terminal-panel/                 # Bash interactive SSH menu
 │   ├── install.sh                  # Complete VPS installation
 │   ├── menu.sh                     # Main panel interface (`menu` command)
@@ -53,6 +53,9 @@ nova-x-tunnel/
     ├── db/                         # Database schemas & migrations
     └── README.md                   # Web panel documentation
 ```
+The product brand is TFLOW. Legacy system paths, service names, and maintenance
+commands are intentionally retained for compatibility with existing VPS
+installations; they are technical identifiers, not product branding.
 **🚀 Quick Installation**
 One-Command Install
 ```bash

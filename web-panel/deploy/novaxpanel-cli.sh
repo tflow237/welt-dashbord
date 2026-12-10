@@ -1,5 +1,5 @@
 #!/bin/bash
-# NOVA XTUNNEL - Web Panel maintenance CLI ("novaxpanel").
+# TFLOW - Web Panel maintenance CLI ("novaxpanel").
 # Installed to /usr/local/bin/novaxpanel by deploy/install.sh.
 # Run `novaxpanel` for the interactive menu, or `novaxpanel <command>` directly.
 

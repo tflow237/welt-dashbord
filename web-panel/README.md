@@ -142,7 +142,7 @@ Then follow steps 4-7 of `deploy/install.sh` manually, or adapt the
 ## Project structure
 
 ```
-nova-x-tunnel/web-panel/
+TFLOW/web-panel/
   server.js              entry point
   config.js              paths shared with menu.sh
   db/database.js         SQLite schema (admins, resellers, clients)

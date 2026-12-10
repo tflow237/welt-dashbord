@@ -654,7 +654,7 @@ setup_limiter_service() {
     # Combined limiter + bandwidth monitoring
     cat > "$LIMITER_SCRIPT" << 'EOF'
 #!/bin/bash
-# NOVA XTUNNEL limiter version 2026-12-10.1
+# TFLOW limiter version 2026-12-10.1
 DB_FILE="/etc/novaxtunnel/users.db"
 BW_DIR="/etc/novaxtunnel/bandwidth"
 PID_DIR="$BW_DIR/pidtrack"
@@ -982,7 +982,7 @@ EOF
 }
 
 sync_runtime_components_if_needed() {
-    local limiter_marker="# NOVA XTUNNEL limiter version 2026-12-10.1"
+    local limiter_marker="# TFLOW limiter version 2026-12-10.1"
     cleanup_legacy_bandwidth_runtime
     ensure_ssh_client_alive_config
     if [[ ! -f "$LIMITER_SCRIPT" ]] || ! grep -Fqx "$limiter_marker" "$LIMITER_SCRIPT" 2>/dev/null; then
@@ -1012,7 +1012,7 @@ ensure_ssh_client_alive_config() {
     if [[ ! -f "$SSHD_FF_KEEPALIVE_CONFIG" ]] || ! grep -q "^ClientAliveInterval 15" "$SSHD_FF_KEEPALIVE_CONFIG" 2>/dev/null; then
         mkdir -p /etc/ssh/sshd_config.d
         cat > "$SSHD_FF_KEEPALIVE_CONFIG" << 'EOF'
-# Managed by NOVA XTUNNEL - detects and drops dead/ghost SSH sessions quickly
+# Managed by TFLOW - detects and drops dead/ghost SSH sessions quickly
 # (e.g. mobile clients that lost network without a clean disconnect), so the
 # online/connection-limit count reflects reality instead of counting stale sessions.
 ClientAliveInterval 15
@@ -1055,7 +1055,7 @@ cleanup_legacy_bandwidth_runtime() {
 setup_trial_cleanup_script() {
     cat > "$TRIAL_CLEANUP_SCRIPT" << 'TREOF'
 #!/bin/bash
-# NOVA XTUNNEL Trial Account Auto-Cleanup
+# TFLOW Trial Account Auto-Cleanup
 # Usage: novaxtunnel-trial-cleanup.sh <username>
 DB_FILE="/etc/novaxtunnel/users.db"
 BW_DIR="/etc/novaxtunnel/bandwidth"
@@ -1127,7 +1127,7 @@ update_ssh_banners_config() {
 
     ensure_novaxtunnel_dirs
     tmp_conf="/tmp/ff_banners_new.conf"
-    echo "# NOVA XTUNNEL - Dynamic per-user SSH banners" > "$tmp_conf"
+    echo "# TFLOW - Dynamic per-user SSH banners" > "$tmp_conf"
 
     if [[ -f "$DB_FILE" ]]; then
         while IFS=: read -r u _rest; do
@@ -2018,7 +2018,7 @@ _enable_banner_in_sshd_config() {
     disable_dynamic_ssh_banner_system
     sed -i.bak -E 's/^( *Banner *).*/#\1/' /etc/ssh/sshd_config
     if ! grep -q -E "^Banner $SSH_BANNER_FILE" /etc/ssh/sshd_config; then
-        echo -e "\n# NOVA XTUNNEL SSH Banner\nBanner $SSH_BANNER_FILE" >> /etc/ssh/sshd_config
+        echo -e "\n# TFLOW SSH Banner\nBanner $SSH_BANNER_FILE" >> /etc/ssh/sshd_config
     fi
     echo -e "${C_GREEN}✅ sshd_config updated.${C_RESET}"
 }
@@ -3871,7 +3871,7 @@ zivpn_cleanup_expired_passwords() {
 _zivpn_install_cleanup_cron() {
     cat > "$ZIVPN_CLEANUP_SCRIPT" << CLEOF
 #!/bin/bash
-# NOVA XTUNNEL - ZiVPN expired password sweeper
+# TFLOW - ZiVPN expired password sweeper
 ZIVPN_CONFIG_FILE="$ZIVPN_CONFIG_FILE"
 ZIVPN_META_FILE="$ZIVPN_META_FILE"
 command -v jq >/dev/null 2>&1 || exit 0

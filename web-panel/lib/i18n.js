@@ -1,4 +1,4 @@
-// NOVA XTUNNEL - minimal server-side i18n (FR default, EN optional).
+// TFLOW - minimal server-side i18n (FR default, EN optional).
 // Usage in views: <%= t('some.key') %>  — falls back to the key itself if missing.
 
 const DICT = {
