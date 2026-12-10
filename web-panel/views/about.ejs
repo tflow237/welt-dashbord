@@ -1,0 +1,46 @@
+<%- include('partials/head', { title: 'TFLOW — ' + (lang === 'fr' ? 'À propos' : 'About') }) %>
+
+<div class="about-shell">
+  <main class="about-card">
+    <div class="about-logo">TFLOW</div>
+    <p class="about-tagline"><%= lang === 'fr' ? 'Gestion claire et fiable de vos tunnels.' : 'Clear and reliable tunnel management.' %></p>
+    <p class="about-quote"><%= lang === 'fr' ? 'SSH · ZiVPN · Gestion revendeur' : 'SSH · ZiVPN · Reseller management' %></p>
+
+    <p>
+      <%= lang === 'fr'
+        ? 'TFLOW réunit un panneau terminal et un panneau web pour gérer les comptes SSH et ZiVPN, suivre les quotas et administrer les revendeurs.'
+        : 'TFLOW combines a terminal panel and a web dashboard to manage SSH and ZiVPN accounts, monitor quotas, and administer resellers.' %>
+    </p>
+
+    <div class="about-project">
+      <div class="about-project-label"><%= lang === 'fr' ? 'Fonctionnalités' : 'Features' %></div>
+      <ul>
+        <li><%= lang === 'fr' ? 'Gestion des comptes et des connexions SSH' : 'SSH account and connection management' %></li>
+        <li><%= lang === 'fr' ? 'Quotas, expiration et verrouillage automatique' : 'Quotas, expiry dates, and automatic locking' %></li>
+        <li><%= lang === 'fr' ? 'Rôles administrateur et revendeur' : 'Administrator and reseller roles' %></li>
+        <li><%= lang === 'fr' ? 'Synchronisation avec les fichiers du panneau terminal' : 'Synchronization with terminal-panel account files' %></li>
+      </ul>
+    </div>
+
+    <hr class="section-divider">
+
+    <div class="about-project-label" style="margin-bottom:10px;"><%= lang === 'fr' ? 'Liens' : 'Links' %></div>
+    <div class="about-links">
+      <a class="about-link" href="https://t.me/TFLOW0" target="_blank" rel="noopener noreferrer">
+        <span>Telegram — @TFLOW0</span>
+      </a>
+      <a class="about-link" href="https://github.com/tflow237/welt-dashbord" target="_blank" rel="noopener noreferrer">
+        <span><%= lang === 'fr' ? 'Dépôt du projet' : 'Project repository' %></span>
+      </a>
+    </div>
+
+    <div class="login-footer">
+      TFLOW v<%= typeof version !== 'undefined' ? version : '2.0' %>
+      <br>
+      <a href="/"><%= lang === 'fr' ? '← Retour' : '← Back' %></a>
+    </div>
+  </main>
+</div>
+
+</body>
+</html>
