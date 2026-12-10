@@ -297,10 +297,40 @@ function getOnlineSshCounts() {
 
 function readSshUsageBytes(username) {
   const usageFile = `${config.BANDWIDTH_DIR}/${username}.usage`;
-  if (!fs.existsSync(usageFile)) return 0;
-  const raw = fs.readFileSync(usageFile, 'utf8').trim();
-  const n = parseInt(raw, 10);
-  return Number.isFinite(n) ? n : 0;
+  let raw;
+  try {
+    raw = fs.readFileSync(usageFile, 'utf8').trim();
+  } catch (error) {
+    if (error.code === 'ENOENT') return 0;
+    throw error;
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`Compteur de trafic SSH invalide pour "${username}".`);
+  }
+  const bytes = Number(raw);
+  if (!Number.isSafeInteger(bytes)) {
+    throw new Error(`Compteur de trafic SSH hors limites pour "${username}".`);
+  }
+  return bytes;
+}
+
+function getBandwidthSampleTimestamp() {
+  const sampleFile = `${config.BANDWIDTH_DIR}/.last-scan`;
+  let raw;
+  try {
+    raw = fs.readFileSync(sampleFile, 'utf8').trim();
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new Error('Horodatage du dernier relevé de trafic invalide.');
+  }
+  const timestamp = Number(raw);
+  if (!Number.isSafeInteger(timestamp)) {
+    throw new Error('Horodatage du dernier relevé de trafic hors limites.');
+  }
+  return timestamp;
 }
 
 // Zeroes out a client's usage counter (used by the reseller/admin "reset" action). The
@@ -311,7 +341,9 @@ function resetSshUsage(username) {
   validateUsername(username);
   ensureDirs();
   const usageFile = `${config.BANDWIDTH_DIR}/${username}.usage`;
-  fs.writeFileSync(usageFile, '0');
+  const tempFile = `${usageFile}.tmp.${process.pid}`;
+  fs.writeFileSync(tempFile, '0\n');
+  fs.renameSync(tempFile, usageFile);
 }
 
 module.exports = {
@@ -327,5 +359,6 @@ module.exports = {
   changeSshPassword,
   getOnlineSshCounts,
   readSshUsageBytes,
+  getBandwidthSampleTimestamp,
   resetSshUsage
 };

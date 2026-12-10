@@ -654,12 +654,13 @@ setup_limiter_service() {
     # Combined limiter + bandwidth monitoring
     cat > "$LIMITER_SCRIPT" << 'EOF'
 #!/bin/bash
-# TFLOW limiter version 2026-12-10.1
+# TFLOW limiter version 2026-12-10.2
 DB_FILE="/etc/novaxtunnel/users.db"
 BW_DIR="/etc/novaxtunnel/bandwidth"
 PID_DIR="$BW_DIR/pidtrack"
 BANNER_DIR="/etc/novaxtunnel/banners"
-SCAN_INTERVAL=30
+SAMPLE_FILE="$BW_DIR/.last-scan"
+SCAN_INTERVAL=10
 
 mkdir -p "$BW_DIR" "$PID_DIR"
 shopt -s nullglob
@@ -678,8 +679,15 @@ write_banner_if_changed() {
     fi
 }
 
+write_sample_time() {
+    local tmp_file="${SAMPLE_FILE}.tmp.$$"
+    date +%s > "$tmp_file"
+    mv -f "$tmp_file" "$SAMPLE_FILE"
+}
+
 while true; do
     if [[ ! -s "$DB_FILE" ]]; then
+        write_sample_time
         sleep "$SCAN_INTERVAL"
         continue
     fi
@@ -928,7 +936,9 @@ while true; do
         done
 
         new_total=$((accumulated + delta_total))
-        printf "%s\n" "$new_total" > "$usagefile"
+        local_tmp_usage="${usagefile}.tmp.$$"
+        printf "%s\n" "$new_total" > "$local_tmp_usage"
+        mv -f "$local_tmp_usage" "$usagefile"
 
         if [[ -n "$bandwidth_gb" && "$bandwidth_gb" != "0" ]]; then
             quota_bytes=$(awk "BEGIN {printf \"%.0f\", $bandwidth_gb * 1073741824}")
@@ -942,6 +952,7 @@ while true; do
         fi
     done < "$DB_FILE"
 
+    write_sample_time
     sleep "$SCAN_INTERVAL"
 done
 EOF
@@ -982,7 +993,7 @@ EOF
 }
 
 sync_runtime_components_if_needed() {
-    local limiter_marker="# TFLOW limiter version 2026-12-10.1"
+    local limiter_marker="# TFLOW limiter version 2026-12-10.2"
     cleanup_legacy_bandwidth_runtime
     ensure_ssh_client_alive_config
     if [[ ! -f "$LIMITER_SCRIPT" ]] || ! grep -Fqx "$limiter_marker" "$LIMITER_SCRIPT" 2>/dev/null; then

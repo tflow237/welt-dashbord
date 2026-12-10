@@ -6,6 +6,7 @@ const clientsLib = require('../lib/clients');
 const audit = require('../lib/audit');
 const connectionInfo = require('../lib/connectionInfo');
 const config = require('../config');
+const system = require('../lib/system');
 const { requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
@@ -14,6 +15,32 @@ router.use(requireAdmin);
 function actorFrom(req) {
   return { type: 'admin', name: req.session.username };
 }
+
+router.get('/live-usage', (req, res) => {
+  const resellers = db.prepare('SELECT * FROM resellers ORDER BY created_at DESC').all();
+  const liveResellers = resellers.map((reseller) => ({
+    id: reseller.id,
+    ...quota.getResellerLiveUsage(reseller)
+  }));
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    consumedTotalGb: liveResellers.reduce((total, reseller) => total + reseller.consumedTotalGb, 0),
+    resellers: liveResellers.map(({ id, consumedTotalGb, dataQuotaGb }) => ({
+      id, consumedTotalGb, dataQuotaGb
+    })),
+    sampledAt: system.getBandwidthSampleTimestamp()
+  });
+});
+
+router.get('/resellers/:id/live-usage', (req, res) => {
+  const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
+  if (!reseller) return res.status(404).json({ error: 'Reseller introuvable.' });
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ...quota.getResellerLiveUsage(reseller),
+    sampledAt: system.getBandwidthSampleTimestamp()
+  });
+});
 
 router.get('/', (req, res) => {
   const resellers = db.prepare('SELECT * FROM resellers ORDER BY created_at DESC').all();

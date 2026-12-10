@@ -37,6 +37,9 @@ counters. A tunneled data payload appears in both the read and write counters,
 so usage is recorded once per interval using the larger counter delta rather
 than summing both and inflating the displayed quota. Usage is now tracked for
 unlimited SSH accounts too, so reseller totals remain informative.
+The monitor samples every 10 seconds, writes counters atomically, and the web
+dashboard refreshes quota values every 5 seconds while showing the timestamp of
+the latest completed sample.
 Usage already accumulated by older monitor versions is preserved: those totals
 do not retain separate read/write history, so they cannot be corrected exactly
 after the fact. New SSH usage is counted correctly after the terminal panel is

@@ -75,7 +75,7 @@
     </thead>
     <tbody>
       <% clients.forEach(c => { %>
-      <tr>
+      <tr<% if (c.type === 'ssh') { %> data-live-client-id="<%= c.id %>"<% } %>>
         <td class="mono"><%= c.identifier %></td>
         <td><%= c.type === 'ssh' ? 'SSH' : 'ZiVPN' %></td>
         <td><span class="pill <%= c.status %>">
@@ -85,16 +85,16 @@
         <td class="mono">
           <%= c.quota_gb == null ? t('common.unlimited') : fmtData(c.quota_gb) %>
           <% if (c.usageGb != null) { %>
-            <div class="quota-text"><span class="quota-text-label"><%= t('common.used') %>:</span> <span class="quota-text-value"><%= fmtData(c.usageGb) %></span></div>
+            <div class="quota-text"><span class="quota-text-label"><%= t('common.used') %>:</span> <span class="quota-text-value" data-live-client-usage><%= fmtData(c.usageGb) %></span></div>
             <% if (c.quota_gb != null && c.quota_gb > 0) {
                  const quotaPct = Math.min(100, Math.round((c.usageGb / c.quota_gb) * 100));
                  const quotaLevel = quotaPct >= 100 ? 'quota-bar-danger' : (quotaPct >= 80 ? 'quota-bar-warning' : '');
             %>
               <div class="quota-bar-row" style="margin-top:4px;">
                 <div class="quota-bar-track">
-                  <div class="quota-bar-fill <%= quotaLevel %>" style="width: <%= quotaPct %>%;"></div>
+                  <div class="quota-bar-fill <%= quotaLevel %>" data-live-quota-fill style="width: <%= Math.min(100, (c.usageGb / c.quota_gb) * 100) %>%;"></div>
                 </div>
-                <span class="quota-bar-pct <%= quotaLevel %>"><%= quotaPct %>%</span>
+                <span class="quota-bar-pct <%= quotaLevel %>" data-live-quota-pct><%= quotaPct %>%</span>
               </div>
             <% } %>
           <% } %>

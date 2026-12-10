@@ -30,16 +30,21 @@
         <div class="stat-value"><%= stats.onlineClientCount %> / <%= reseller.max_users %></div>
         <div class="quota-text"><span class="quota-text-label">Connexions allouées:</span> <span class="quota-text-value"><%= stats.allocatedConnections %> / <%= reseller.max_users %></span></div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card" data-live-usage-url="/reseller/live-usage">
         <div class="stat-label"><%= t('reseller_dash.stat.quota_consumed') %></div>
-        <div class="stat-value">
+        <div class="stat-value" data-live-total>
           <%= fmtData(stats.consumedTotalGb) %> / <%= reseller.data_quota_gb == null ? '∞' : fmtData(reseller.data_quota_gb) %>
         </div>
         <% if (reseller.data_quota_gb != null) { %>
           <div class="quota-bar-track" style="margin-top:10px;">
-            <div class="quota-bar-fill" style="width: <%= Math.min(100, (stats.consumedTotalGb / reseller.data_quota_gb) * 100) %>%;"></div>
+            <div class="quota-bar-fill" data-live-total-bar style="width: <%= Math.min(100, (stats.consumedTotalGb / reseller.data_quota_gb) * 100) %>%;"></div>
           </div>
         <% } %>
+        <div class="quota-live-status" data-live-updated
+             data-updated-label="<%= t('quota.live_updated') %>"
+             data-waiting-label="<%= t('quota.live_waiting') %>"
+             data-stale-label="<%= t('quota.live_stale') %>"
+             data-error-label="<%= t('quota.live_error') %>"><%= t('quota.live_waiting') %></div>
       </div>
       <div class="stat-card">
         <div class="stat-label"><%= t('reseller_dash.stat.locked_clients') %></div>

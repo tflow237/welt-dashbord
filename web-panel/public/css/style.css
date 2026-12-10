@@ -212,6 +212,8 @@ tr:hover td { background: rgba(59,140,255,0.055); }
 .quota-text { font-size: 11.5px; margin-top: 4px; }
 .quota-text .quota-text-label { color: var(--muted); }
 .quota-text .quota-text-value { color: var(--text); font-weight: 600; }
+.quota-live-status { color: var(--muted); font-size: 11px; margin-top: 6px; min-height: 1em; }
+.quota-live-status.is-stale, .quota-live-status.is-error { color: var(--warning); }
 
 /* ---------- Forms ---------- */
 label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 5px; margin-top: 12px; }

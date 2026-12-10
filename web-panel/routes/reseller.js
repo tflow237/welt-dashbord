@@ -5,6 +5,7 @@ const clientsLib = require('../lib/clients');
 const audit = require('../lib/audit');
 const connectionInfo = require('../lib/connectionInfo');
 const config = require('../config');
+const system = require('../lib/system');
 const { requireReseller } = require('../middleware/auth');
 
 const router = express.Router();
@@ -17,6 +18,16 @@ function loadSelf(req) {
 function actorFrom(req) {
   return { type: 'reseller', name: req.session.username };
 }
+
+router.get('/live-usage', (req, res) => {
+  const reseller = loadSelf(req);
+  if (!reseller) return res.status(404).json({ error: 'Reseller introuvable.' });
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ...quota.getResellerLiveUsage(reseller),
+    sampledAt: system.getBandwidthSampleTimestamp()
+  });
+});
 
 router.get('/', (req, res) => {
   const reseller = loadSelf(req);

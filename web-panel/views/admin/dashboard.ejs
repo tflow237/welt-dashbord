@@ -2,7 +2,7 @@
 <div class="shell">
   <%- include('../partials/sidebar', { role: 'admin' }) %>
 
-  <div class="main">
+  <div class="main" data-live-usage-url="/admin/live-usage">
     <div class="topbar">
       <div>
         <h1 class="page-title"><%= t('dash.admin.title') %></h1>
@@ -33,7 +33,7 @@
       </div>
       <div class="stat-card">
         <div class="stat-label"><%= t('dash.admin.stat.quota_total') %></div>
-        <div class="stat-value accent">
+        <div class="stat-value accent" data-live-total>
           <%
             const totalConsumed = resellers.reduce((a, r) => a + r.stats.consumedTotalGb, 0);
             const hasUnlimited = resellers.some((r) => r.data_quota_gb == null);
@@ -41,6 +41,11 @@
           %>
           <%= fmtData(totalConsumed) %> / <%= hasUnlimited ? '∞' : fmtData(totalQuota) %>
         </div>
+        <div class="quota-live-status" data-live-updated
+             data-updated-label="<%= t('quota.live_updated') %>"
+             data-waiting-label="<%= t('quota.live_waiting') %>"
+             data-stale-label="<%= t('quota.live_stale') %>"
+             data-error-label="<%= t('quota.live_error') %>"><%= t('quota.live_waiting') %></div>
       </div>
     </div>
 
@@ -64,11 +69,11 @@
         </thead>
         <tbody>
           <% resellers.forEach(r => { %>
-          <tr>
+          <tr data-live-reseller-id="<%= r.id %>" data-live-reseller-quota="<%= r.data_quota_gb == null ? '' : r.data_quota_gb %>" data-live-reseller-unlimited="<%= r.data_quota_gb == null ? '1' : '0' %>" data-live-unlimited-label="<%= t('common.unlimited') %>">
             <td><a href="/admin/resellers/<%= r.id %>"><b><%= r.username %></b></a></td>
             <td><span class="pill <%= r.status %>"><%= r.status === 'active' ? t('common.status.active') : (r.status === 'locked_manual' ? t('common.status.locked_manual') : t('common.status.locked_expired')) %></span></td>
             <td class="mono"><%= r.stats.onlineClientCount %> / <%= r.max_users %></td>
-            <td class="mono">
+            <td class="mono" data-live-reseller-total>
               <% if (r.data_quota_gb == null) { %><%= fmtData(r.stats.consumedTotalGb) %> / <%= t('common.unlimited') %><% } else { %>
                 <%= fmtData(r.stats.consumedTotalGb) %> / <%= fmtData(r.data_quota_gb) %>
               <% } %>

@@ -26,23 +26,47 @@ function getAllocatedConnectionsSum(resellerId, excludeClientId) {
   return row.total;
 }
 
+function buildLiveUsageSnapshot(reseller, activeClients) {
+  const clientsLib = require('./clients');
+  let consumedActiveGb = 0;
+  const clients = activeClients.map((client) => {
+    const usageGb = clientsLib.clientUsageGb(client);
+    if (usageGb != null) consumedActiveGb += usageGb;
+    return { id: client.id, usageGb, quotaGb: client.quota_gb };
+  });
+
+  return {
+    consumedTotalGb: Math.max(
+      0,
+      consumedActiveGb +
+        (reseller.consumed_quota_gb || 0) -
+        (reseller.quota_reset_offset_gb || 0)
+    ),
+    consumedByDeletedGb: reseller.consumed_quota_gb || 0,
+    dataQuotaGb: reseller.data_quota_gb,
+    clients
+  };
+}
+
+function getResellerLiveUsage(reseller) {
+  return buildLiveUsageSnapshot(reseller, getActiveClients(reseller.id));
+}
+
 function getResellerStats(reseller) {
   const active = getActiveClients(reseller.id);
   const allocated = getAllocatedQuotaSum(reseller.id);
   const totalCommitted = allocated + (reseller.consumed_quota_gb || 0);
   const allocatedConnections = getAllocatedConnectionsSum(reseller.id);
 
-  const clientsLib = require('./clients');
   const system = require('./system');
   const onlineCounts = system.getOnlineSshCounts();
+  const liveUsage = buildLiveUsageSnapshot(reseller, active);
 
-  let consumedActiveGb = 0;
   let onlineTotal = 0;
   let lockedCount = 0;
   let expiredCount = 0;
-  const clientsWithLive = active.map((c) => {
-    const usageGb = clientsLib.clientUsageGb(c);
-    if (usageGb != null) consumedActiveGb += usageGb;
+  const clientsWithLive = active.map((c, index) => {
+    const usageGb = liveUsage.clients[index].usageGb;
     const online = c.type === 'ssh' ? (onlineCounts.get(c.identifier) || 0) : null;
     if (online) onlineTotal += Math.min(online, c.max_connections || online);
     if (c.status !== 'active') lockedCount += 1;
@@ -61,7 +85,7 @@ function getResellerStats(reseller) {
     // (the historical banked total from deleted/reset clients) or any client's own live usage.
     // Subtracting it here is what makes an admin reset show 0 immediately while clients keep
     // their own counters untouched, with future consumption growing the total again from 0.
-    consumedTotalGb: Math.max(0, consumedActiveGb + (reseller.consumed_quota_gb || 0) - (reseller.quota_reset_offset_gb || 0)),
+    consumedTotalGb: liveUsage.consumedTotalGb,
     // Deliberately NOT offset-adjusted: this is the admission-control ceiling used to decide
     // whether a reseller can still be handed a new client quota, and must stay tied to real
     // commitments (allocated quotas + banked usage) - a display reset must never free up
@@ -126,4 +150,12 @@ function assertCanCreateClient(reseller, { quotaGb, protocols, maxConnections, t
   }
 }
 
-module.exports = { getActiveClients, getAllocatedQuotaSum, getAllocatedConnectionsSum, getResellerStats, assertCanCreateClient, assertConnectionsWithinLimit };
+module.exports = {
+  getActiveClients,
+  getAllocatedQuotaSum,
+  getAllocatedConnectionsSum,
+  getResellerLiveUsage,
+  getResellerStats,
+  assertCanCreateClient,
+  assertConnectionsWithinLimit
+};
