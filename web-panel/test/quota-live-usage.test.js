@@ -52,9 +52,28 @@ test('live reseller usage sums active SSH bytes once and applies banked/reset to
   assert.equal(snapshot.consumedTotalGb, 2.25);
   assert.equal(snapshot.consumedByDeletedGb, 0.75);
   assert.equal(snapshot.dataQuotaGb, 10);
+  assert.equal(snapshot.allocatedQuotaGb, 8);
+  assert.equal(snapshot.totalCommittedGb, 8.75);
+  assert.equal(snapshot.remainingQuotaGb, 1.25);
   assert.deepEqual(snapshot.clients, [
     { id: 11, usageGb: 1.25, quotaGb: 5 },
     { id: 12, usageGb: 0.5, quotaGb: 2 },
     { id: 13, usageGb: null, quotaGb: 1 }
   ]);
+
+  const unlimited = quota.getResellerLiveUsage({
+    id: 7,
+    consumed_quota_gb: 0.75,
+    quota_reset_offset_gb: 0.25,
+    data_quota_gb: null
+  });
+  assert.equal(unlimited.remainingQuotaGb, null);
+
+  const exhausted = quota.getResellerLiveUsage({
+    id: 7,
+    consumed_quota_gb: 0.75,
+    quota_reset_offset_gb: 0,
+    data_quota_gb: 8
+  });
+  assert.equal(exhausted.remainingQuotaGb, 0);
 });

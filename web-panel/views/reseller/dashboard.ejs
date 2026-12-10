@@ -24,13 +24,13 @@
       </div>
     <% } %>
 
-    <div class="stat-grid">
+    <div class="stat-grid" data-live-usage-url="/reseller/live-usage">
       <div class="stat-card">
         <div class="stat-label"><%= t('reseller_dash.stat.online_users') %></div>
         <div class="stat-value"><%= stats.onlineClientCount %> / <%= reseller.max_users %></div>
         <div class="quota-text"><span class="quota-text-label">Connexions allouées:</span> <span class="quota-text-value"><%= stats.allocatedConnections %> / <%= reseller.max_users %></span></div>
       </div>
-      <div class="stat-card" data-live-usage-url="/reseller/live-usage">
+      <div class="stat-card">
         <div class="stat-label"><%= t('reseller_dash.stat.quota_consumed') %></div>
         <div class="stat-value" data-live-total>
           <%= fmtData(stats.consumedTotalGb) %> / <%= reseller.data_quota_gb == null ? '∞' : fmtData(reseller.data_quota_gb) %>
@@ -45,6 +45,13 @@
              data-waiting-label="<%= t('quota.live_waiting') %>"
              data-stale-label="<%= t('quota.live_stale') %>"
              data-error-label="<%= t('quota.live_error') %>"><%= t('quota.live_waiting') %></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><%= t('reseller_dash.stat.remaining_quota') %></div>
+        <div class="stat-value accent" data-live-remaining-quota data-unlimited-label="<%= t('common.unlimited') %>">
+          <%= reseller.data_quota_gb == null ? t('common.unlimited') : fmtData(stats.remainingQuotaGb) %>
+        </div>
+        <div class="quota-text"><%= t('quota.remaining_hint') %></div>
       </div>
       <div class="stat-card">
         <div class="stat-label"><%= t('reseller_dash.stat.locked_clients') %></div>

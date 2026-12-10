@@ -25,8 +25,8 @@ router.get('/live-usage', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({
     consumedTotalGb: liveResellers.reduce((total, reseller) => total + reseller.consumedTotalGb, 0),
-    resellers: liveResellers.map(({ id, consumedTotalGb, dataQuotaGb }) => ({
-      id, consumedTotalGb, dataQuotaGb
+    resellers: liveResellers.map(({ id, consumedTotalGb, dataQuotaGb, remainingQuotaGb }) => ({
+      id, consumedTotalGb, dataQuotaGb, remainingQuotaGb
     })),
     sampledAt: system.getBandwidthSampleTimestamp()
   });

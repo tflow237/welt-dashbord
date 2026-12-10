@@ -14,6 +14,11 @@ function getAllocatedQuotaSum(resellerId) {
   return row.total;
 }
 
+function getRemainingSellableQuotaGb(dataQuotaGb, totalCommittedGb) {
+  if (dataQuotaGb == null) return null;
+  return Math.max(0, dataQuotaGb - totalCommittedGb);
+}
+
 // Sum of max_connections across all non-deleted SSH clients - i.e. the total simultaneous
 // connection capacity the reseller has already handed out. Locked/expired clients still
 // count (same convention as getAllocatedQuotaSum): they could be unlocked at any time and
@@ -29,6 +34,11 @@ function getAllocatedConnectionsSum(resellerId, excludeClientId) {
 function buildLiveUsageSnapshot(reseller, activeClients) {
   const clientsLib = require('./clients');
   let consumedActiveGb = 0;
+  const allocatedQuotaGb = activeClients.reduce(
+    (total, client) => total + (client.quota_gb == null ? 0 : client.quota_gb),
+    0
+  );
+  const totalCommittedGb = allocatedQuotaGb + (reseller.consumed_quota_gb || 0);
   const clients = activeClients.map((client) => {
     const usageGb = clientsLib.clientUsageGb(client);
     if (usageGb != null) consumedActiveGb += usageGb;
@@ -44,6 +54,9 @@ function buildLiveUsageSnapshot(reseller, activeClients) {
     ),
     consumedByDeletedGb: reseller.consumed_quota_gb || 0,
     dataQuotaGb: reseller.data_quota_gb,
+    allocatedQuotaGb,
+    totalCommittedGb,
+    remainingQuotaGb: getRemainingSellableQuotaGb(reseller.data_quota_gb, totalCommittedGb),
     clients
   };
 }
@@ -80,6 +93,7 @@ function getResellerStats(reseller) {
     lockedClientCount: lockedCount,
     expiredClientCount: expiredCount,
     allocatedQuotaGb: allocated,
+    remainingQuotaGb: getRemainingSellableQuotaGb(reseller.data_quota_gb, totalCommitted),
     consumedByDeletedGb: reseller.consumed_quota_gb || 0,
     // "Display reset" only ever moves quota_reset_offset_gb - it never touches consumed_quota_gb
     // (the historical banked total from deleted/reset clients) or any client's own live usage.
@@ -145,7 +159,7 @@ function assertCanCreateClient(reseller, { quotaGb, protocols, maxConnections, t
 
   const projected = stats.totalCommittedGb + quotaGb;
   if (projected > reseller.data_quota_gb) {
-    const remaining = Math.max(0, reseller.data_quota_gb - stats.totalCommittedGb);
+    const remaining = getRemainingSellableQuotaGb(reseller.data_quota_gb, stats.totalCommittedGb);
     throw new Error(`Quota insuffisant : il ne vous reste que ${format.formatDataSize(remaining, 'fr')} disponibles sur votre quota total.`);
   }
 }
@@ -153,6 +167,7 @@ function assertCanCreateClient(reseller, { quotaGb, protocols, maxConnections, t
 module.exports = {
   getActiveClients,
   getAllocatedQuotaSum,
+  getRemainingSellableQuotaGb,
   getAllocatedConnectionsSum,
   getResellerLiveUsage,
   getResellerStats,

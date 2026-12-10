@@ -18,13 +18,13 @@
     <% if (error) { %><div class="alert error"><%= error %></div><% } %>
     <% if (success) { %><div class="alert success"><%= success %></div><% } %>
 
-    <div class="stat-grid">
+    <div class="stat-grid" data-live-usage-url="/admin/resellers/<%= reseller.id %>/live-usage">
       <div class="stat-card">
         <div class="stat-label"><%= t('reseller_dash.stat.online_users') %></div>
         <div class="stat-value"><%= stats.onlineClientCount %> / <%= reseller.max_users %></div>
         <div class="quota-text"><span class="quota-text-label">Connexions allouées:</span> <span class="quota-text-value"><%= stats.allocatedConnections %> / <%= reseller.max_users %></span></div>
       </div>
-      <div class="stat-card" data-live-usage-url="/admin/resellers/<%= reseller.id %>/live-usage">
+      <div class="stat-card">
         <div class="stat-label"><%= t('reseller_dash.stat.quota_consumed') %></div>
         <div class="stat-value" data-live-total>
           <%= fmtData(stats.consumedTotalGb) %> / <%= reseller.data_quota_gb == null ? '∞' : fmtData(reseller.data_quota_gb) %>
@@ -42,6 +42,13 @@
         <form method="POST" action="/admin/resellers/<%= reseller.id %>/reset-quota" class="inline" style="margin-top:8px;" onsubmit="return confirm('<%= t('detail.reset_quota_confirm') %>');">
           <button class="btn small subtle" type="submit"><%= t('detail.btn.reset_quota') %></button>
         </form>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><%= t('detail.stat.remaining_quota') %></div>
+        <div class="stat-value accent" data-live-remaining-quota data-unlimited-label="<%= t('common.unlimited') %>">
+          <%= reseller.data_quota_gb == null ? t('common.unlimited') : fmtData(stats.remainingQuotaGb) %>
+        </div>
+        <div class="quota-text"><%= t('quota.remaining_hint') %></div>
       </div>
       <div class="stat-card">
         <div class="stat-label"><%= t('detail.stat.consumed_deleted') %></div>

@@ -286,11 +286,19 @@
       document.querySelectorAll('[data-live-reseller-id]').forEach((row) => {
         const reseller = byId.get(row.dataset.liveResellerId);
         const cell = row.querySelector('[data-live-reseller-total]');
-        if (!reseller || !cell) return;
-        const quota = row.dataset.liveResellerUnlimited === '1'
-          ? row.dataset.liveUnlimitedLabel
-          : formatDataSize(reseller.dataQuotaGb);
-        cell.textContent = `${formatDataSize(reseller.consumedTotalGb)} / ${quota}`;
+        if (!reseller) return;
+        if (cell) {
+          const quota = row.dataset.liveResellerUnlimited === '1'
+            ? row.dataset.liveUnlimitedLabel
+            : formatDataSize(reseller.dataQuotaGb);
+          cell.textContent = `${formatDataSize(reseller.consumedTotalGb)} / ${quota}`;
+        }
+        const remaining = row.querySelector('[data-live-reseller-remaining]');
+        if (remaining) {
+          remaining.textContent = reseller.dataQuotaGb == null
+            ? row.dataset.liveUnlimitedLabel
+            : formatDataSize(reseller.remainingQuotaGb);
+        }
       });
 
       const totalQuota = data.resellers.reduce((sum, reseller) => sum + (reseller.dataQuotaGb || 0), 0);
@@ -298,6 +306,13 @@
       const total = root.querySelector('[data-live-total]');
       if (total) {
         total.textContent = `${formatDataSize(data.consumedTotalGb)} / ${hasUnlimited ? '∞' : formatDataSize(totalQuota)}`;
+      }
+      const remainingTotal = root.querySelector('[data-live-remaining-total]');
+      if (remainingTotal) {
+        const remainingGb = data.resellers.reduce((sum, reseller) => sum + (reseller.remainingQuotaGb || 0), 0);
+        remainingTotal.textContent = hasUnlimited
+          ? remainingTotal.dataset.unlimitedLabel
+          : formatDataSize(remainingGb);
       }
     } else {
       const total = root.querySelector('[data-live-total]');
@@ -308,6 +323,12 @@
         if (bar && Number.isFinite(quota) && quota > 0) {
           bar.style.width = `${Math.min(100, Math.max(0, (data.consumedTotalGb / quota) * 100))}%`;
         }
+      }
+      const remaining = root.querySelector('[data-live-remaining-quota]');
+      if (remaining) {
+        remaining.textContent = data.dataQuotaGb == null
+          ? remaining.dataset.unlimitedLabel
+          : formatDataSize(data.remainingQuotaGb);
       }
       const deleted = root.querySelector('[data-live-consumed-deleted]');
       if (deleted && Number.isFinite(data.consumedByDeletedGb)) {

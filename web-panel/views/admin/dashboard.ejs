@@ -38,6 +38,7 @@
             const totalConsumed = resellers.reduce((a, r) => a + r.stats.consumedTotalGb, 0);
             const hasUnlimited = resellers.some((r) => r.data_quota_gb == null);
             const totalQuota = resellers.reduce((a, r) => a + (r.data_quota_gb || 0), 0);
+            const totalRemainingQuota = resellers.reduce((a, r) => a + (r.stats.remainingQuotaGb || 0), 0);
           %>
           <%= fmtData(totalConsumed) %> / <%= hasUnlimited ? '∞' : fmtData(totalQuota) %>
         </div>
@@ -46,6 +47,13 @@
              data-waiting-label="<%= t('quota.live_waiting') %>"
              data-stale-label="<%= t('quota.live_stale') %>"
              data-error-label="<%= t('quota.live_error') %>"><%= t('quota.live_waiting') %></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><%= t('dash.admin.stat.remaining_quota') %></div>
+        <div class="stat-value accent" data-live-remaining-total data-unlimited-label="<%= t('common.unlimited') %>">
+          <%= hasUnlimited ? t('common.unlimited') : fmtData(totalRemainingQuota) %>
+        </div>
+        <div class="quota-text"><%= t('quota.remaining_hint') %></div>
       </div>
     </div>
 
@@ -137,6 +145,7 @@
             <th><%= t('dash.admin.th.status') %></th>
             <th><%= t('dash.admin.th.online') %></th>
             <th><%= t('dash.admin.th.quota') %></th>
+            <th><%= t('dash.admin.th.remaining_quota') %></th>
             <th><%= t('dash.admin.th.locked_expired') %></th>
             <th><%= t('dash.admin.th.expiry') %></th>
             <th></th>
@@ -152,6 +161,9 @@
               <% if (r.data_quota_gb == null) { %><%= fmtData(r.stats.consumedTotalGb) %> / <%= t('common.unlimited') %><% } else { %>
                 <%= fmtData(r.stats.consumedTotalGb) %> / <%= fmtData(r.data_quota_gb) %>
               <% } %>
+            </td>
+            <td class="mono" data-live-reseller-remaining>
+              <%= r.data_quota_gb == null ? t('common.unlimited') : fmtData(r.stats.remainingQuotaGb) %>
             </td>
             <td class="mono"><%= r.stats.lockedClientCount %> / <%= r.stats.expiredClientCount %></td>
             <td class="mono"><%= r.expiry_date || t('common.never') %></td>
