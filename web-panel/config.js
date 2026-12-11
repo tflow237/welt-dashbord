@@ -24,6 +24,9 @@ module.exports = {
   TLS_MODE: (process.env.TLS_MODE || 'nginx').toLowerCase(),
   CERT_PATH: process.env.CERT_PATH || '',
   KEY_PATH: process.env.KEY_PATH || '',
+  MOBILE_WORKER_SECRET: process.env.MOBILE_WORKER_SECRET || '',
+  MOBILE_PROFILE_STORAGE_KEY: process.env.MOBILE_PROFILE_STORAGE_KEY || '',
+  MOBILE_RESPONSE_SIGNING_PRIVATE_KEY: (process.env.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
 
   // Shared with menu.sh
   DB_DIR: '/etc/novaxtunnel',

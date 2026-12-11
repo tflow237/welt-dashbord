@@ -7,6 +7,7 @@ const audit = require('../lib/audit');
 const connectionInfo = require('../lib/connectionInfo');
 const config = require('../config');
 const system = require('../lib/system');
+const mobileProfileStore = require('../lib/mobileProfileStore');
 const { requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
@@ -56,6 +57,35 @@ router.get('/', (req, res) => {
 router.get('/activity', (req, res) => {
   const activity = audit.recent(null, 300);
   res.render('activity', { activity, backUrl: '/admin' });
+});
+
+router.get('/mobile-profile', (req, res) => {
+  res.render('admin/mobile_profile', {
+    profileConfigured: mobileProfileStore.isConfigured(),
+    storageKeyConfigured: mobileProfileStore.isStorageKeyConfigured(),
+    error: req.query.error,
+    success: req.query.success
+  });
+});
+
+router.post('/mobile-profile', (req, res) => {
+  try {
+    const rawTemplate = req.body.profile_json;
+    if (typeof rawTemplate !== 'string' || rawTemplate.length > 16 * 1024) {
+      throw new Error('Le modèle JSON est vide ou dépasse 16 Ko.');
+    }
+    let template;
+    try {
+      template = JSON.parse(rawTemplate);
+    } catch {
+      throw new Error('Le modèle mobile doit être un JSON valide.');
+    }
+    mobileProfileStore.saveTemplate(template);
+    audit.log('admin', req.session.username, 'mobile_profile_update', 'Configuration mobile mise à jour');
+    res.redirect('/admin/mobile-profile?success=' + encodeURIComponent('Modèle mobile enregistré et chiffré.'));
+  } catch (e) {
+    res.redirect('/admin/mobile-profile?error=' + encodeURIComponent(e.message));
+  }
 });
 
 router.post('/resellers', (req, res) => {

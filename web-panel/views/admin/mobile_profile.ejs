@@ -1,0 +1,33 @@
+<%- include('../partials/head', { title: 'Mobile profile — TFLOW' }) %>
+<div class="shell">
+  <%- include('../partials/sidebar', { role: 'admin' }) %>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 class="page-title"><%= t('mobile_profile.title') %></h1>
+        <p class="page-sub"><%= t('mobile_profile.subtitle') %></p>
+      </div>
+      <div class="user-chip"><div class="avatar"><%= (username || '?').charAt(0).toUpperCase() %></div><span><%= t('common.connected_as') %> <b><%= username %></b></span></div>
+    </div>
+
+    <% if (error) { %><div class="alert error"><%= error %></div><% } %>
+    <% if (success) { %><div class="alert success"><%= success %></div><% } %>
+
+    <section class="panel">
+      <div class="panel-head"><h2><%= t('mobile_profile.title') %></h2></div>
+      <p class="server-stat-hint">
+        <%= storageKeyConfigured ? t('mobile_profile.storage_ready') : t('mobile_profile.storage_missing') %>
+        · <%= profileConfigured ? t('mobile_profile.configured') : t('mobile_profile.not_configured') %>
+      </p>
+      <p class="server-stat-hint"><%= t('mobile_profile.json_help') %></p>
+      <form method="POST" action="/admin/mobile-profile">
+        <label for="mobile-profile-json"><%= t('mobile_profile.json_label') %></label>
+        <textarea id="mobile-profile-json" name="profile_json" rows="18" maxlength="16384" required spellcheck="false"
+          placeholder='{"appVersion":22,"ConfigValidityDate":0,"ConnectionMode":"MODO_HTTP","isHTTPDirect":false,"isPayloadAfterTLS":false,"isLockConfig":true,"isLockAppSettings":true,"isEnableUdp":false,"UDPAddr":"","isEnableDNS":false,"DNS1":"","DNS2":"","ConfigMsg":"","onlyMobileData":false,"TLSVersion":"auto","CurrentPayload":"","ServerSSH":"HOST_REACHABLE:PORT","ServerProxy":"","ServerSNI":"","LockEditLogin":true,"ConfigAuthData":""}'></textarea>
+        <button class="btn" type="submit"><%= t('mobile_profile.save') %></button>
+      </form>
+    </section>
+  </main>
+</div>
+<%- include('../partials/footer') %>

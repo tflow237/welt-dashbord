@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const http = require('http');
 const session = require('express-session');
 const SqliteSessionStore = require('./lib/sessionStore');
 const helmet = require('helmet');
@@ -17,6 +18,10 @@ const resellerRoutes = require('./routes/reseller');
 const { runEnforcement } = require('./cron/enforcement');
 const i18n = require('./lib/i18n');
 const format = require('./lib/format');
+const mobileRoutes = require('./routes/mobile');
+const mobileLive = require('./lib/mobileLive');
+const mobileGatewayAuth = require('./lib/mobileGatewayAuth');
+const { WebSocketServer } = require('ws');
 
 const app = express();
 
@@ -95,8 +100,29 @@ app.get('/about', (req, res) => res.render('about'));
 app.use(authRoutes);
 app.use('/admin', adminRoutes);
 app.use('/reseller', resellerRoutes);
+app.use('/api/mobile', mobileRoutes.router);
 
 app.use((req, res) => res.status(404).send('Page introuvable.'));
+
+const mobileWebSocketServer = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+
+function attachMobileWebSockets(server) {
+  server.on('upgrade', (request, socket, head) => {
+    const requestPath = (request.url || '').split('?')[0];
+    if (requestPath !== '/api/mobile/live') {
+      socket.destroy();
+      return;
+    }
+    if (!mobileGatewayAuth.isWorkerAuthorized(request.headers.authorization)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    mobileWebSocketServer.handleUpgrade(request, socket, head, (webSocket) => {
+      mobileLive.attachLiveClient(webSocket);
+    });
+  });
+}
 
 // Run enforcement once at boot, then every 2 minutes.
 try { runEnforcement(); } catch (e) { console.error('Enforcement error (boot):', e.message); }
@@ -115,12 +141,16 @@ if (servesHttpsDirectly) {
     cert: fs.readFileSync(config.CERT_PATH),
     key: fs.readFileSync(config.KEY_PATH)
   };
-  https.createServer(httpsOptions, app).listen(config.PORT, () => {
+  const server = https.createServer(httpsOptions, app);
+  attachMobileWebSockets(server);
+  server.listen(config.PORT, () => {
     console.log(`TFLOW panel listening directly on https://0.0.0.0:${config.PORT} (TLS_MODE=node, no Nginx)`);
   });
 } else {
 
-  app.listen(config.PORT, '127.0.0.1', () => {
+  const server = http.createServer(app);
+  attachMobileWebSockets(server);
+  server.listen(config.PORT, '127.0.0.1', () => {
     console.log(`TFLOW panel listening on http://127.0.0.1:${config.PORT} (local only, behind Nginx)`);
   });
 }

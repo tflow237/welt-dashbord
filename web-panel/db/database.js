@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS clients (
   max_connections INTEGER DEFAULT 1,
   quota_gb REAL,                    -- NULL = unlimited
   expiry_date TEXT,                 -- NULL = never
+  mobile_id_hash TEXT,              -- SHA-256 of the app's per-installation ID
+  mobile_public_key TEXT,           -- RSA public key used to encrypt app responses
   status TEXT NOT NULL DEFAULT 'active', -- active | locked_manual | locked_expired | locked_reseller
   deleted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now')),
@@ -52,6 +54,30 @@ try {
 } catch (e) {
   if (!/duplicate column/i.test(e.message)) throw e;
 }
+
+try {
+  db.exec('ALTER TABLE clients ADD COLUMN mobile_id_hash TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec('ALTER TABLE clients ADD COLUMN mobile_public_key TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+db.exec(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_mobile_id_hash
+ON clients(mobile_id_hash)
+WHERE mobile_id_hash IS NOT NULL AND deleted = 0;
+
+CREATE TABLE IF NOT EXISTS panel_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
 
 // quota_reset_offset_gb lets an admin "reset the reseller's displayed consumed total to 0"
 // as a pure display action (like zeroing an odometer trip counter) WITHOUT touching any

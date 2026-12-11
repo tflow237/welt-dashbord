@@ -3,6 +3,7 @@ const system = require('./system');
 const zivpn = require('./zivpn');
 const quota = require('./quota');
 const audit = require('./audit');
+const mobileIdentity = require('./mobileIdentity');
 
 const SYSTEM_ACTOR = { type: 'system', name: 'system' };
 
@@ -18,6 +19,12 @@ function createClient(resellerId, input, actor) {
   const type = input.type;
   const quotaGb = input.quotaGb === '' || input.quotaGb == null ? null : parseFloat(input.quotaGb);
   const protocols = [].concat(input.protocols || []);
+  const mobileId = mobileIdentity.normalizeInstallationId(input.appInstallationId);
+  const mobileIdHash = mobileId ? mobileIdentity.hashInstallationId(mobileId) : null;
+
+  if (mobileIdHash && db.prepare('SELECT id FROM clients WHERE mobile_id_hash = ? AND deleted = 0').get(mobileIdHash)) {
+    throw new Error('Cet ID d’installation est déjà associé à un autre compte.');
+  }
 
   quota.assertCanCreateClient(reseller, {
     quotaGb: quotaGb,
@@ -62,7 +69,7 @@ function createClient(resellerId, input, actor) {
   }
 
   const stmt = db.prepare(
-    "INSERT INTO clients (reseller_id, type, identifier, protocols, max_connections, quota_gb, expiry_date, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')"
+    "INSERT INTO clients (reseller_id, type, identifier, protocols, max_connections, quota_gb, expiry_date, mobile_id_hash, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')"
   );
   const info = stmt.run(
     resellerId,
@@ -71,7 +78,8 @@ function createClient(resellerId, input, actor) {
     JSON.stringify(protocols),
     type === 'ssh' ? (parseInt(input.maxConnections, 10) || 1) : null,
     quotaGb,
-    input.expiryDate || null
+    input.expiryDate || null,
+    mobileIdHash
   );
 
   audit.log(actor.type, actor.name, 'client_create',
@@ -147,6 +155,17 @@ function editClient(clientId, input, actor) {
   const newQuotaGb = input.quotaGb === '' || input.quotaGb == null ? null : parseFloat(input.quotaGb);
   const newExpiry = input.expiryDate || null;
   const newMaxConn = input.maxConnections != null ? parseInt(input.maxConnections, 10) : client.max_connections;
+  const newMobileId = mobileIdentity.normalizeInstallationId(input.appInstallationId);
+  let mobileIdHash = client.mobile_id_hash || null;
+  if (input.clearAppInstallationId === 'true') mobileIdHash = null;
+  else if (newMobileId) mobileIdHash = mobileIdentity.hashInstallationId(newMobileId);
+  const mobilePublicKey = mobileIdHash === (client.mobile_id_hash || null) ? client.mobile_public_key : null;
+
+  if (mobileIdHash) {
+    const owner = db.prepare('SELECT id FROM clients WHERE mobile_id_hash = ? AND deleted = 0 AND id != ?')
+      .get(mobileIdHash, client.id);
+    if (owner) throw new Error('Cet ID d’installation est déjà associé à un autre compte.');
+  }
 
   if (client.type === 'ssh' && newMaxConn > client.max_connections) {
     // Only re-check the reseller-wide connections cap when the limit is going UP - lowering
@@ -181,8 +200,8 @@ function editClient(clientId, input, actor) {
     reactivated = true;
   }
 
-  db.prepare('UPDATE clients SET quota_gb = ?, expiry_date = ?, max_connections = ?, status = ? WHERE id = ?')
-    .run(newQuotaGb, newExpiry, newMaxConn, newStatus, clientId);
+  db.prepare('UPDATE clients SET quota_gb = ?, expiry_date = ?, max_connections = ?, status = ?, mobile_id_hash = ?, mobile_public_key = ? WHERE id = ?')
+    .run(newQuotaGb, newExpiry, newMaxConn, newStatus, mobileIdHash, mobilePublicKey, clientId);
 
   audit.log(actor.type, actor.name, 'client_edit',
     'Modification du compte ' + client.type.toUpperCase() + ' "' + client.identifier + '"' +

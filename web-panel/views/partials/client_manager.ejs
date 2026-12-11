@@ -57,6 +57,10 @@
       </div>
     </div>
 
+    <label><%= t('clients.mobile_id_label') %></label>
+    <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false">
+    <div class="server-stat-hint"><%= t('clients.mobile_id_hint') %></div>
+
     <button class="btn" type="submit"><%= t('clients.create_submit') %></button>
   </form>
   <% } %>
@@ -101,7 +105,10 @@
     <tbody>
       <% clients.forEach(c => { %>
       <tr data-client-filter-row="<%= c.id %>" data-client-filter-identifier="<%= c.identifier %>" data-client-filter-type="<%= c.type %>" data-client-filter-status="<%= c.status %>"<% if (c.type === 'ssh') { %> data-live-client-id="<%= c.id %>"<% } %>>
-        <td class="mono"><%= c.identifier %></td>
+        <td class="mono">
+          <%= c.identifier %>
+          <div class="quota-text"><%= c.mobile_id_hash ? t('clients.mobile_linked') : t('clients.mobile_not_linked') %></div>
+        </td>
         <td><%= c.type === 'ssh' ? 'SSH' : 'ZiVPN' %></td>
         <td><span class="pill <%= c.status %>">
           <%= { active: t('clients.status.active'), locked_manual: t('clients.status.locked_manual'), locked_expired: t('clients.status.locked_expired'), locked_reseller: t('clients.status.locked_reseller') }[c.status] || c.status %>
@@ -205,6 +212,13 @@
             <button type="button" class="btn-ghost small" onclick="toggleRow('edit-<%= c.id %>')">✕ <%= t('common.close') %></button>
           </div>
           <form method="POST" action="<%= clientBase %>/<%= c.id %>/edit" class="grid-3" style="padding: 0 4px 10px;">
+            <div>
+              <label><%= t('clients.mobile_id_label') %></label>
+              <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false" placeholder="<%= t('clients.mobile_id_replace') %>">
+              <% if (c.mobile_id_hash) { %>
+                <label class="checkbox-pill"><input type="checkbox" name="clearAppInstallationId" value="true"> <%= t('clients.mobile_id_clear') %></label>
+              <% } %>
+            </div>
             <% if (c.type === 'ssh') { %>
             <div>
               <label><%= t('clients.edit.max_conn') %></label>

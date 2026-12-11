@@ -1,0 +1,36 @@
+const db = require('../db/database');
+const clients = require('./clients');
+const mobileIdentity = require('./mobileIdentity');
+
+function findLinkedClient(installationId) {
+  const normalizedId = mobileIdentity.normalizeInstallationId(installationId);
+  if (!normalizedId) return null;
+  const idHash = mobileIdentity.hashInstallationId(normalizedId);
+  return db.prepare(`
+    SELECT clients.*, resellers.username AS reseller_name
+    FROM clients
+    JOIN resellers ON resellers.id = clients.reseller_id
+    WHERE clients.mobile_id_hash = ? AND clients.deleted = 0
+  `).get(idHash);
+}
+
+function getSnapshot(client) {
+  const usedGb = client.type === 'ssh' ? (clients.clientUsageGb(client) || 0) : null;
+  const quotaGb = client.quota_gb == null ? null : Number(client.quota_gb);
+  let status = client.status;
+  const today = new Date().toISOString().slice(0, 10);
+  if (status === 'active' && client.expiry_date && client.expiry_date < today) status = 'locked_expired';
+  if (status === 'active' && quotaGb != null && usedGb != null && usedGb >= quotaGb) status = 'locked_expired';
+  return {
+    username: client.identifier,
+    reseller: client.reseller_name,
+    status,
+    usedGb,
+    quotaGb,
+    remainingGb: quotaGb == null || usedGb == null ? null : Math.max(0, quotaGb - usedGb),
+    expiresAt: client.expiry_date || null,
+    sampledAt: new Date().toISOString()
+  };
+}
+
+module.exports = { findLinkedClient, getSnapshot };
