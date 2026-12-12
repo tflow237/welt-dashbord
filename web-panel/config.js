@@ -4,6 +4,13 @@
 // without conflicting or requiring any reinstall.
 
 const path = require('path');
+const fs = require('fs');
+
+function getMobileResponseSigningPrivateKey() {
+  const keyFile = process.env.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY_FILE;
+  if (keyFile) return fs.readFileSync(keyFile, 'utf8');
+  return (process.env.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY || '').replace(/\\n/g, '\n');
+}
 
 module.exports = {
   VERSION: '2.0.0',
@@ -26,7 +33,7 @@ module.exports = {
   KEY_PATH: process.env.KEY_PATH || '',
   MOBILE_WORKER_SECRET: process.env.MOBILE_WORKER_SECRET || '',
   MOBILE_PROFILE_STORAGE_KEY: process.env.MOBILE_PROFILE_STORAGE_KEY || '',
-  MOBILE_RESPONSE_SIGNING_PRIVATE_KEY: (process.env.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
+  MOBILE_RESPONSE_SIGNING_PRIVATE_KEY: getMobileResponseSigningPrivateKey(),
 
   // Shared with menu.sh
   DB_DIR: '/etc/novaxtunnel',

@@ -37,20 +37,24 @@ URL only after the VPS API and its signing/encryption keys have been set up.
 
 ## VPS and Android keys
 
-Generate these values on the VPS and keep the private signing key there:
+Generate these values on the VPS and keep the private signing key in a root-only file:
 
 ```sh
+install -d -m 700 /root/tflow-mobile-keys
 openssl rand -hex 32
 openssl rand -base64 32
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out mobile-response-signing.pem
-openssl pkey -in mobile-response-signing.pem -pubout -outform DER | base64 -w0
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out /root/tflow-mobile-keys/signing-private.pem
+chmod 600 /root/tflow-mobile-keys/signing-private.pem
+openssl pkey -in /root/tflow-mobile-keys/signing-private.pem -pubout -outform DER | base64 -w0
 ```
 
 Use the first random value as both VPS `MOBILE_WORKER_SECRET` and Worker
 `WORKER_SHARED_SECRET`. Use the second as VPS `MOBILE_PROFILE_STORAGE_KEY`.
-Put the PEM signing key in VPS `MOBILE_RESPONSE_SIGNING_PRIVATE_KEY` with
-newlines escaped as `\n`. The final command prints the public key for the
-Android build; never place the private key in the app or Git.
+Set VPS `MOBILE_RESPONSE_SIGNING_PRIVATE_KEY_FILE` to
+`/root/tflow-mobile-keys/signing-private.pem`. Do not put the multiline PEM in
+`MOBILE_RESPONSE_SIGNING_PRIVATE_KEY` when using systemd's `EnvironmentFile`;
+its parser can alter escaped newlines. The final command prints the public key
+for the Android build; never place the private key in the app or Git.
 
 After deploying the Worker, build the Android app from PowerShell with the
 Worker's HTTPS origin and the printed public key:
