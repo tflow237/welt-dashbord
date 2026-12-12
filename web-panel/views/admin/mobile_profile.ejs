@@ -22,12 +22,82 @@
       </p>
       <p class="server-stat-hint"><%= t('mobile_profile.json_help') %></p>
       <form method="POST" action="/admin/mobile-profile">
-        <label for="mobile-profile-json"><%= t('mobile_profile.json_label') %></label>
-        <textarea id="mobile-profile-json" name="profile_json" rows="18" maxlength="16384" required spellcheck="false"
-          placeholder='{"appVersion":22,"ConfigValidityDate":0,"ConnectionMode":"MODO_HTTP","isHTTPDirect":false,"isPayloadAfterTLS":false,"isLockConfig":true,"isLockAppSettings":true,"isEnableUdp":false,"UDPAddr":"","isEnableDNS":false,"DNS1":"","DNS2":"","ConfigMsg":"","onlyMobileData":false,"TLSVersion":"auto","CurrentPayload":"","ServerSSH":"HOST_REACHABLE:PORT","ServerProxy":"","ServerSNI":"","LockEditLogin":true,"ConfigAuthData":""}'></textarea>
+        <div class="grid-2">
+          <div>
+            <label for="mobile-server-ssh"><%= t('mobile_profile.server_label') %></label>
+            <input id="mobile-server-ssh" type="text" name="ServerSSH" maxlength="255" required
+              value="<%= profile.ServerSSH %>" placeholder="ssh.example.com:80">
+          </div>
+          <div>
+            <label for="mobile-connection-mode"><%= t('mobile_profile.mode_label') %></label>
+            <select id="mobile-connection-mode" name="ConnectionMode">
+              <option value="MODO_HTTP" <%= profile.ConnectionMode === 'MODO_HTTP' ? 'selected' : '' %>><%= t('mobile_profile.mode_http') %></option>
+              <option value="MODO_HTTPS" <%= profile.ConnectionMode === 'MODO_HTTPS' ? 'selected' : '' %>><%= t('mobile_profile.mode_https') %></option>
+            </select>
+          </div>
+        </div>
+
+        <label for="mobile-payload"><%= t('mobile_profile.payload_label') %></label>
+        <textarea id="mobile-payload" name="CurrentPayload" rows="8" maxlength="12000" spellcheck="false"
+          placeholder="GET / HTTP/1.1[crlf][crlf]"><%= profile.CurrentPayload %></textarea>
+
+        <div class="grid-2">
+          <div>
+            <label for="mobile-server-proxy"><%= t('mobile_profile.proxy_label') %></label>
+            <input id="mobile-server-proxy" type="text" name="ServerProxy" maxlength="255"
+              value="<%= profile.ServerProxy %>" placeholder="<%= t('mobile_profile.optional') %>">
+          </div>
+          <div>
+            <label for="mobile-server-sni"><%= t('mobile_profile.sni_label') %></label>
+            <input id="mobile-server-sni" type="text" name="ServerSNI" maxlength="255"
+              value="<%= profile.ServerSNI %>" placeholder="<%= t('mobile_profile.optional') %>">
+          </div>
+        </div>
+
+        <label><%= t('mobile_profile.options_label') %></label>
+        <div class="checkbox-row">
+          <label class="checkbox-pill"><input type="checkbox" name="isHTTPDirect" <%= profile.isHTTPDirect ? 'checked' : '' %>> <%= t('mobile_profile.http_direct') %></label>
+          <label class="checkbox-pill"><input type="checkbox" name="isPayloadAfterTLS" <%= profile.isPayloadAfterTLS ? 'checked' : '' %>> <%= t('mobile_profile.payload_after_tls') %></label>
+          <label class="checkbox-pill"><input type="checkbox" name="isLockConfig" <%= profile.isLockConfig ? 'checked' : '' %>> <%= t('mobile_profile.lock_config') %></label>
+          <label class="checkbox-pill"><input type="checkbox" name="isLockAppSettings" <%= profile.isLockAppSettings ? 'checked' : '' %>> <%= t('mobile_profile.lock_settings') %></label>
+          <label class="checkbox-pill"><input type="checkbox" name="LockEditLogin" <%= profile.LockEditLogin ? 'checked' : '' %>> <%= t('mobile_profile.lock_login') %></label>
+          <label class="checkbox-pill"><input type="checkbox" name="onlyMobileData" <%= profile.onlyMobileData ? 'checked' : '' %>> <%= t('mobile_profile.mobile_data_only') %></label>
+          <label class="checkbox-pill"><input type="checkbox" name="isEnableUdp" <%= profile.isEnableUdp ? 'checked' : '' %>> <%= t('mobile_profile.enable_udp') %></label>
+          <label class="checkbox-pill"><input type="checkbox" name="isEnableDNS" <%= profile.isEnableDNS ? 'checked' : '' %>> <%= t('mobile_profile.enable_dns') %></label>
+        </div>
+
+        <div class="grid-3">
+          <div>
+            <label for="mobile-udp-addr"><%= t('mobile_profile.udp_address') %></label>
+            <input id="mobile-udp-addr" type="text" name="UDPAddr" maxlength="255" value="<%= profile.UDPAddr %>">
+          </div>
+          <div>
+            <label for="mobile-dns1">DNS 1</label>
+            <input id="mobile-dns1" type="text" name="DNS1" maxlength="255" value="<%= profile.DNS1 %>">
+          </div>
+          <div>
+            <label for="mobile-dns2">DNS 2</label>
+            <input id="mobile-dns2" type="text" name="DNS2" maxlength="255" value="<%= profile.DNS2 %>">
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="mobile-tls-version"><%= t('mobile_profile.tls_version') %></label>
+            <select id="mobile-tls-version" name="TLSVersion">
+              <% ['auto', 'TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3'].forEach(version => { %>
+                <option value="<%= version %>" <%= profile.TLSVersion === version ? 'selected' : '' %>><%= version %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div>
+            <label for="mobile-config-message"><%= t('mobile_profile.config_message') %></label>
+            <input id="mobile-config-message" type="text" name="ConfigMsg" maxlength="255" value="<%= profile.ConfigMsg %>">
+          </div>
+        </div>
+
         <button class="btn" type="submit"><%= t('mobile_profile.save') %></button>
       </form>
     </section>
   </main>
 </div>
-<%- include('../partials/footer') %>

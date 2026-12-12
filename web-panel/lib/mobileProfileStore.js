@@ -3,6 +3,29 @@ const config = require('../config');
 
 const SETTING_KEY = 'mobile_profile_v1';
 const STORAGE_AAD = Buffer.from('TFLOW-MOBILE-PROFILE-V1', 'utf8');
+const DEFAULT_TEMPLATE = {
+  appVersion: 22,
+  ConfigValidityDate: 0,
+  ConnectionMode: 'MODO_HTTP',
+  isHTTPDirect: false,
+  isPayloadAfterTLS: false,
+  isLockConfig: true,
+  isLockAppSettings: true,
+  isEnableUdp: false,
+  UDPAddr: '',
+  isEnableDNS: false,
+  DNS1: '',
+  DNS2: '',
+  ConfigMsg: '',
+  onlyMobileData: false,
+  TLSVersion: 'auto',
+  CurrentPayload: '',
+  ServerSSH: '',
+  ServerProxy: '',
+  ServerSNI: '',
+  LockEditLogin: true,
+  ConfigAuthData: ''
+};
 const REQUIRED_FIELDS = {
   appVersion: 'number',
   ConfigValidityDate: 'number',
@@ -53,6 +76,38 @@ function validateTemplate(template) {
   }
   if (!template.ServerSSH.trim()) throw new Error('ServerSSH ne peut pas être vide.');
   return JSON.parse(JSON.stringify(template));
+}
+
+function defaultTemplate() {
+  return { ...DEFAULT_TEMPLATE };
+}
+
+function createTemplateFromForm(form) {
+  const fields = form && typeof form === 'object' ? form : {};
+  const text = (name) => typeof fields[name] === 'string' ? fields[name] : '';
+  const checked = (name) => fields[name] === 'on';
+  return validateTemplate({
+    ...DEFAULT_TEMPLATE,
+    ConnectionMode: text('ConnectionMode') || DEFAULT_TEMPLATE.ConnectionMode,
+    isHTTPDirect: checked('isHTTPDirect'),
+    isPayloadAfterTLS: checked('isPayloadAfterTLS'),
+    isLockConfig: checked('isLockConfig'),
+    isLockAppSettings: checked('isLockAppSettings'),
+    isEnableUdp: checked('isEnableUdp'),
+    UDPAddr: text('UDPAddr').trim(),
+    isEnableDNS: checked('isEnableDNS'),
+    DNS1: text('DNS1').trim(),
+    DNS2: text('DNS2').trim(),
+    ConfigMsg: text('ConfigMsg'),
+    onlyMobileData: checked('onlyMobileData'),
+    TLSVersion: text('TLSVersion') || DEFAULT_TEMPLATE.TLSVersion,
+    CurrentPayload: text('CurrentPayload'),
+    ServerSSH: text('ServerSSH').trim(),
+    ServerProxy: text('ServerProxy').trim(),
+    ServerSNI: text('ServerSNI').trim(),
+    LockEditLogin: checked('LockEditLogin'),
+    ConfigAuthData: ''
+  });
 }
 
 function encryptTemplate(template, encodedKey) {
@@ -125,5 +180,7 @@ module.exports = {
   getTemplate,
   saveTemplate,
   isConfigured,
-  isStorageKeyConfigured
+  isStorageKeyConfigured,
+  defaultTemplate,
+  createTemplateFromForm
 };

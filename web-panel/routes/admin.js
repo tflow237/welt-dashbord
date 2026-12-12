@@ -61,6 +61,7 @@ router.get('/activity', (req, res) => {
 
 router.get('/mobile-profile', (req, res) => {
   res.render('admin/mobile_profile', {
+    profile: mobileProfileStore.getTemplate() || mobileProfileStore.defaultTemplate(),
     profileConfigured: mobileProfileStore.isConfigured(),
     storageKeyConfigured: mobileProfileStore.isStorageKeyConfigured(),
     error: req.query.error,
@@ -71,14 +72,18 @@ router.get('/mobile-profile', (req, res) => {
 router.post('/mobile-profile', (req, res) => {
   try {
     const rawTemplate = req.body.profile_json;
-    if (typeof rawTemplate !== 'string' || rawTemplate.length > 16 * 1024) {
-      throw new Error('Le modèle JSON est vide ou dépasse 16 Ko.');
-    }
     let template;
-    try {
-      template = JSON.parse(rawTemplate);
-    } catch {
-      throw new Error('Le modèle mobile doit être un JSON valide.');
+    if (typeof rawTemplate === 'string') {
+      if (!rawTemplate.trim() || rawTemplate.length > 16 * 1024) {
+        throw new Error('Le modèle JSON est vide ou dépasse 16 Ko.');
+      }
+      try {
+        template = JSON.parse(rawTemplate);
+      } catch {
+        throw new Error('Le modèle mobile doit être un JSON valide.');
+      }
+    } else {
+      template = mobileProfileStore.createTemplateFromForm(req.body);
     }
     mobileProfileStore.saveTemplate(template);
     audit.log('admin', req.session.username, 'mobile_profile_update', 'Configuration mobile mise à jour');

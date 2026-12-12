@@ -34,6 +34,34 @@ test('mobile profile template is encrypted at rest and decrypts with its key', (
   assert.deepEqual(mobileProfileStore.decryptTemplate(encrypted, storageKey), profile);
 });
 
+test('mobile profile form builds the complete app template without shared credentials', () => {
+  const template = mobileProfileStore.createTemplateFromForm({
+    ServerSSH: 'ssh.example.test:443',
+    ConnectionMode: 'MODO_HTTPS',
+    CurrentPayload: 'GET / HTTP/1.1[crlf][crlf]',
+    ServerProxy: 'proxy.example.test:8080',
+    ServerSNI: 'sni.example.test',
+    isPayloadAfterTLS: 'on',
+    isLockConfig: 'on',
+    isLockAppSettings: 'on',
+    LockEditLogin: 'on',
+    TLSVersion: 'TLSv1.2'
+  });
+
+  assert.equal(template.appVersion, 22);
+  assert.equal(template.ServerSSH, 'ssh.example.test:443');
+  assert.equal(template.ConnectionMode, 'MODO_HTTPS');
+  assert.equal(template.CurrentPayload, 'GET / HTTP/1.1[crlf][crlf]');
+  assert.equal(template.ServerProxy, 'proxy.example.test:8080');
+  assert.equal(template.ServerSNI, 'sni.example.test');
+  assert.equal(template.isPayloadAfterTLS, true);
+  assert.equal(template.ConfigAuthData, '');
+});
+
+test('mobile profile form rejects an empty SSH server', () => {
+  assert.throws(() => mobileProfileStore.createTemplateFromForm({}), /ServerSSH ne peut pas être vide/);
+});
+
 test('mobile profile tampering and missing storage keys fail explicitly', () => {
   const encrypted = JSON.parse(mobileProfileStore.encryptTemplate(profile, storageKey));
   encrypted.ciphertext = Buffer.alloc(20, 1).toString('base64');
