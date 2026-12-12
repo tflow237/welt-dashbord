@@ -101,7 +101,11 @@ router.post('/profile', express.json({ limit: '16kb' }), (req, res) => {
       config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY
     );
     res.set('Cache-Control', 'no-store').json(envelope);
-  } catch {
+  } catch (error) {
+    console.error(
+      'Échec du chiffrement du profil mobile :',
+      error instanceof Error ? error.message : String(error)
+    );
     res.status(503).json({ error: 'Impossible de chiffrer le profil mobile.' });
   }
 });
