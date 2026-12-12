@@ -84,9 +84,9 @@ router.post('/profile', express.json({ limit: '16kb' }), (req, res) => {
 
   const profile = {
     ...template,
-    isLockConfig: true,
-    isLockAppSettings: true,
-    LockEditLogin: true,
+    isLockConfig: template.isLockConfig !== undefined ? template.isLockConfig : false,
+    isLockAppSettings: template.isLockAppSettings !== undefined ? template.isLockAppSettings : false,
+    LockEditLogin: template.LockEditLogin !== undefined ? template.LockEditLogin : true,
     ConfigAuthData: `${client.identifier}@${password}`
   };
   const payload = {
