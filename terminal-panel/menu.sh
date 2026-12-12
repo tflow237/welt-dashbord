@@ -2301,7 +2301,7 @@ install_badvpn() {
         return
     fi
     
-    check_and_open_firewall_port 7300 udp || return
+    check_and_open_firewall_port 7300 tcp || return
     
     echo -e "\n${C_GREEN}🔄 Updating package lists...${C_RESET}"
     ff_apt_update || return

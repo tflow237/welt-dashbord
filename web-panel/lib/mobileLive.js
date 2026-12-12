@@ -48,7 +48,11 @@ function attachLiveClient(socket) {
         stop();
         socket.close(1008, 'Account inactive');
       }
-    } catch {
+    } catch (error) {
+      console.error(
+        'Échec envoi quota mobile temps réel :',
+        error instanceof Error ? error.message : String(error)
+      );
       stop();
       closeWithError(socket, 1011, 'Unable to send mobile usage');
     }
