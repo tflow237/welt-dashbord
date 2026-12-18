@@ -1,4 +1,5 @@
 <%- include('../partials/head', { title: 'Mobile profile — TFLOW' }) %>
+<script src="/js/mobile-profile.js" defer></script>
 <div class="shell">
   <%- include('../partials/sidebar', { role: 'admin' }) %>
 
@@ -24,10 +25,28 @@
       <form method="POST" action="/admin/mobile-profile">
         <div class="grid-2">
           <div>
+            <label for="mobile-engine"><%= t('mobile_profile.engine_label') %></label>
+            <select id="mobile-engine" name="Engine">
+              <option value="ssh" <%= profile.Engine === 'ssh' ? 'selected' : '' %>><%= t('mobile_profile.engine_ssh') %></option>
+              <option value="xray" <%= profile.Engine === 'xray' ? 'selected' : '' %>><%= t('mobile_profile.engine_xray') %></option>
+              <option value="v2ray" <%= profile.Engine === 'v2ray' ? 'selected' : '' %>><%= t('mobile_profile.engine_v2ray') %></option>
+            </select>
+          </div>
+          <div id="mobile-ssh-options">
             <label for="mobile-server-ssh"><%= t('mobile_profile.server_label') %></label>
-            <input id="mobile-server-ssh" type="text" name="ServerSSH" maxlength="255" required
+            <input id="mobile-server-ssh" type="text" name="ServerSSH" maxlength="255"
               value="<%= profile.ServerSSH %>" placeholder="ssh.example.com:80">
           </div>
+        </div>
+
+        <div id="mobile-core-options">
+          <label for="mobile-core-config"><%= t('mobile_profile.core_config_label') %></label>
+          <textarea id="mobile-core-config" name="CoreConfig" rows="12" maxlength="24576" spellcheck="false"
+            placeholder="<%= t('mobile_profile.core_help') %>"><%= profile.CoreConfig %></textarea>
+          <p class="server-stat-hint"><%= t('mobile_profile.core_help') %></p>
+        </div>
+
+        <div id="mobile-ssh-connection-options">
           <div>
             <label for="mobile-connection-mode"><%= t('mobile_profile.mode_label') %></label>
             <select id="mobile-connection-mode" name="ConnectionMode">
@@ -37,27 +56,33 @@
           </div>
         </div>
 
-        <label for="mobile-payload"><%= t('mobile_profile.payload_label') %></label>
-        <textarea id="mobile-payload" name="CurrentPayload" rows="8" maxlength="12000" spellcheck="false"
-          placeholder="GET / HTTP/1.1[crlf][crlf]"><%= profile.CurrentPayload %></textarea>
+        <div id="mobile-ssh-extra-options">
+          <label for="mobile-payload"><%= t('mobile_profile.payload_label') %></label>
+          <textarea id="mobile-payload" name="CurrentPayload" rows="8" maxlength="12000" spellcheck="false"
+            placeholder="GET / HTTP/1.1[crlf][crlf]"><%= profile.CurrentPayload %></textarea>
 
-        <div class="grid-2">
-          <div>
-            <label for="mobile-server-proxy"><%= t('mobile_profile.proxy_label') %></label>
-            <input id="mobile-server-proxy" type="text" name="ServerProxy" maxlength="255"
-              value="<%= profile.ServerProxy %>" placeholder="<%= t('mobile_profile.optional') %>">
+          <div class="grid-2">
+            <div>
+              <label for="mobile-server-proxy"><%= t('mobile_profile.proxy_label') %></label>
+              <input id="mobile-server-proxy" type="text" name="ServerProxy" maxlength="255"
+                value="<%= profile.ServerProxy %>" placeholder="<%= t('mobile_profile.optional') %>">
+            </div>
+            <div>
+              <label for="mobile-server-sni"><%= t('mobile_profile.sni_label') %></label>
+              <input id="mobile-server-sni" type="text" name="ServerSNI" maxlength="255"
+                value="<%= profile.ServerSNI %>" placeholder="<%= t('mobile_profile.optional') %>">
+            </div>
           </div>
-          <div>
-            <label for="mobile-server-sni"><%= t('mobile_profile.sni_label') %></label>
-            <input id="mobile-server-sni" type="text" name="ServerSNI" maxlength="255"
-              value="<%= profile.ServerSNI %>" placeholder="<%= t('mobile_profile.optional') %>">
+
+          <label><%= t('mobile_profile.options_label') %></label>
+          <div class="checkbox-row">
+            <label class="checkbox-pill"><input type="checkbox" name="isHTTPDirect" <%= profile.isHTTPDirect ? 'checked' : '' %>> <%= t('mobile_profile.http_direct') %></label>
+            <label class="checkbox-pill"><input type="checkbox" name="isPayloadAfterTLS" <%= profile.isPayloadAfterTLS ? 'checked' : '' %>> <%= t('mobile_profile.payload_after_tls') %></label>
           </div>
         </div>
 
         <label><%= t('mobile_profile.options_label') %></label>
         <div class="checkbox-row">
-          <label class="checkbox-pill"><input type="checkbox" name="isHTTPDirect" <%= profile.isHTTPDirect ? 'checked' : '' %>> <%= t('mobile_profile.http_direct') %></label>
-          <label class="checkbox-pill"><input type="checkbox" name="isPayloadAfterTLS" <%= profile.isPayloadAfterTLS ? 'checked' : '' %>> <%= t('mobile_profile.payload_after_tls') %></label>
           <label class="checkbox-pill"><input type="checkbox" name="isLockConfig" <%= profile.isLockConfig ? 'checked' : '' %>> <%= t('mobile_profile.lock_config') %></label>
           <label class="checkbox-pill"><input type="checkbox" name="isLockAppSettings" <%= profile.isLockAppSettings ? 'checked' : '' %>> <%= t('mobile_profile.lock_settings') %></label>
           <label class="checkbox-pill"><input type="checkbox" name="LockEditLogin" <%= profile.LockEditLogin ? 'checked' : '' %>> <%= t('mobile_profile.lock_login') %></label>

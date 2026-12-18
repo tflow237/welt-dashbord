@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS clients (
   expiry_date TEXT,                 -- NULL = never
   mobile_id_hash TEXT,              -- SHA-256 of the app's per-installation ID
   mobile_public_key TEXT,           -- RSA public key used to encrypt app responses
+  usage_share_token_hash TEXT,      -- SHA-256 of the private read-only usage-link token
   status TEXT NOT NULL DEFAULT 'active', -- active | locked_manual | locked_expired | locked_reseller
   deleted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now')),
@@ -67,10 +68,20 @@ try {
   if (!/duplicate column/i.test(e.message)) throw e;
 }
 
+try {
+  db.exec('ALTER TABLE clients ADD COLUMN usage_share_token_hash TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
 db.exec(`
 CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_mobile_id_hash
 ON clients(mobile_id_hash)
 WHERE mobile_id_hash IS NOT NULL AND deleted = 0;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_usage_share_token_hash
+ON clients(usage_share_token_hash)
+WHERE usage_share_token_hash IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS panel_settings (
   key TEXT PRIMARY KEY,
@@ -102,6 +113,51 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_reseller ON audit_log(reseller_id);
+`);
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS xui_clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reseller_id INTEGER NOT NULL REFERENCES resellers(id),
+  email TEXT NOT NULL COLLATE NOCASE,
+  inbound_ids_json TEXT NOT NULL,
+  quota_gb REAL,
+  expiry_date TEXT,
+  usage_gb REAL NOT NULL DEFAULT 0,
+  last_up_bytes INTEGER NOT NULL DEFAULT 0,
+  last_down_bytes INTEGER NOT NULL DEFAULT 0,
+  mobile_id_hash TEXT,
+  mobile_public_key TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  deleted INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now')),
+  deleted_at TEXT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_xui_clients_active_email
+ON xui_clients(email COLLATE NOCASE)
+WHERE deleted = 0;
+
+CREATE INDEX IF NOT EXISTS idx_xui_clients_reseller
+ON xui_clients(reseller_id, deleted);
+`);
+
+try {
+  db.exec('ALTER TABLE xui_clients ADD COLUMN mobile_id_hash TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec('ALTER TABLE xui_clients ADD COLUMN mobile_public_key TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+db.exec(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_xui_clients_mobile_id_hash
+ON xui_clients(mobile_id_hash)
+WHERE mobile_id_hash IS NOT NULL AND deleted = 0;
 `);
 
 // Bootstrap a default admin account on first run only.

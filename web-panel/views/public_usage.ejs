@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="<%= lang %>">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title><%= title %> — TFLOW</title>
+  <link rel="stylesheet" href="/css/public-usage.css">
+  <script src="/js/public-usage.js" defer></script>
+</head>
+<body>
+  <main class="usage-page"
+        data-public-usage
+        data-endpoint="/api/public-usage"
+        data-title="<%= t('public_usage.alert_title') %>"
+        data-invalid-message="<%= t('public_usage.invalid') %>"
+        data-load-error="<%= t('public_usage.load_error') %>"
+        data-refresh-label="<%= t('public_usage.refresh') %>"
+        data-updated-label="<%= t('public_usage.updated') %>"
+        data-used-label="<%= t('public_usage.used') %>"
+        data-limit-label="<%= t('public_usage.limit') %>"
+        data-remaining-label="<%= t('public_usage.remaining') %>"
+        data-expiry-label="<%= t('public_usage.expiry') %>"
+        data-never-label="<%= t('public_usage.never') %>"
+        data-unlimited-label="<%= t('public_usage.unlimited') %>"
+        data-unavailable-label="<%= t('public_usage.unavailable') %>"
+        data-alerts-enabled="<%= t('public_usage.alerts_enabled') %>"
+        data-alerts-denied="<%= t('public_usage.alerts_denied') %>"
+        data-alerts-unavailable="<%= t('public_usage.alerts_unavailable') %>"
+        data-alert-milestone="<%= t('public_usage.alert.milestone') %>"
+        data-alert-low-quota="<%= t('public_usage.alert.low_quota') %>"
+        data-alert-expiry="<%= t('public_usage.alert.expiry') %>">
+    <header class="usage-brand">
+      <span class="brand-mark" aria-hidden="true">T</span>
+      <span>TFLOW</span>
+    </header>
+
+    <h1><%= t('public_usage.title') %></h1>
+    <p class="usage-subtitle"><%= t('public_usage.name') %></p>
+
+    <div class="usage-card" data-usage-status role="status" aria-live="polite">
+      <span class="status-spinner" aria-hidden="true"></span>
+      <span><%= t('public_usage.loading') %></span>
+    </div>
+
+    <section class="usage-content" data-usage-content hidden>
+      <article class="usage-card account-card">
+        <div class="account-name">
+          <span class="field-label"><%= t('public_usage.name') %></span>
+          <strong data-account-name></strong>
+        </div>
+
+        <div class="quota-ring"
+             data-quota-ring
+             role="img"
+             aria-label="<%= t('public_usage.remaining') %>">
+          <div class="quota-ring-center">
+            <strong data-quota-remaining>—</strong>
+            <span><%= t('public_usage.remaining') %></span>
+          </div>
+        </div>
+
+        <div class="usage-line">
+          <span><%= t('public_usage.used') %></span>
+          <strong data-quota-used>—</strong>
+        </div>
+        <div class="quota-track" aria-hidden="true">
+          <span data-quota-fill></span>
+        </div>
+      </article>
+
+      <article class="usage-card expiry-card">
+        <span class="field-label"><%= t('public_usage.expiry') %></span>
+        <strong data-account-expiry>—</strong>
+      </article>
+
+      <div class="usage-actions">
+        <button class="button button-secondary" type="button" data-refresh>
+          <%= t('public_usage.refresh') %>
+        </button>
+        <button class="button button-primary" type="button" data-enable-alerts>
+          <%= t('public_usage.enable_alerts') %>
+        </button>
+      </div>
+      <p class="alert-status" data-alert-status aria-live="polite"></p>
+      <p class="updated-at" data-updated-at></p>
+    </section>
+
+    <footer><%= t('common.thanks') %></footer>
+  </main>
+</body>
+</html>

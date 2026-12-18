@@ -28,11 +28,13 @@
     <a class="nav-link <%= currentPath === '/admin' ? 'active' : '' %>" href="/admin"><%= t('nav.dashboard') %></a>
     <a class="nav-link <%= currentPath === '/admin/system' ? 'active' : '' %>" href="/admin/system"><%= t('nav.system') %></a>
     <a class="nav-link <%= currentPath === '/admin/mobile-profile' ? 'active' : '' %>" href="/admin/mobile-profile"><%= t('nav.mobile_profile') %></a>
+    <a class="nav-link <%= currentPath.startsWith('/admin/xui') ? 'active' : '' %>" href="/admin/xui"><%= t('nav.xui') %></a>
   </div>
   <% } else { %>
   <div class="nav-group">
     <div class="nav-label"><%= t('nav.account_group') %></div>
     <a class="nav-link <%= currentPath === '/reseller' ? 'active' : '' %>" href="/reseller"><%= t('nav.my_clients') %></a>
+    <a class="nav-link <%= currentPath.startsWith('/reseller/xui') ? 'active' : '' %>" href="/reseller/xui"><%= t('nav.xui') %></a>
   </div>
   <% } %>
 

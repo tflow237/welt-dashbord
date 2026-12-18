@@ -11,7 +11,11 @@ function getAllocatedQuotaSum(resellerId) {
   const row = db.prepare(
     `SELECT COALESCE(SUM(quota_gb), 0) AS total FROM clients WHERE reseller_id = ? AND deleted = 0 AND quota_gb IS NOT NULL`
   ).get(resellerId);
-  return row.total;
+  const xuiRow = db.prepare(
+    `SELECT COALESCE(SUM(quota_gb), 0) AS total FROM xui_clients
+     WHERE reseller_id = ? AND deleted = 0 AND quota_gb IS NOT NULL`
+  ).get(resellerId);
+  return row.total + xuiRow.total;
 }
 
 function getRemainingSellableQuotaGb(dataQuotaGb, totalCommittedGb) {
@@ -33,16 +37,24 @@ function getAllocatedConnectionsSum(resellerId, excludeClientId) {
 
 function buildLiveUsageSnapshot(reseller, activeClients) {
   const clientsLib = require('./clients');
+  const xuiClients = db.prepare(
+    'SELECT id, email, quota_gb, usage_gb, status FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
+  ).all(reseller.id);
   let consumedActiveGb = 0;
   const allocatedQuotaGb = activeClients.reduce(
     (total, client) => total + (client.quota_gb == null ? 0 : client.quota_gb),
     0
-  );
+  ) + xuiClients.reduce((total, client) => total + (client.quota_gb == null ? 0 : client.quota_gb), 0);
   const totalCommittedGb = allocatedQuotaGb + (reseller.consumed_quota_gb || 0);
   const clients = activeClients.map((client) => {
     const usageGb = clientsLib.clientUsageGb(client);
     if (usageGb != null) consumedActiveGb += usageGb;
     return { id: client.id, usageGb, quotaGb: client.quota_gb };
+  });
+  const xuiClientSnapshots = xuiClients.map((client) => {
+    const usageGb = Number(client.usage_gb) || 0;
+    consumedActiveGb += usageGb;
+    return { id: client.id, email: client.email, usageGb, quotaGb: client.quota_gb, status: client.status };
   });
 
   return {
@@ -57,7 +69,8 @@ function buildLiveUsageSnapshot(reseller, activeClients) {
     allocatedQuotaGb,
     totalCommittedGb,
     remainingQuotaGb: getRemainingSellableQuotaGb(reseller.data_quota_gb, totalCommittedGb),
-    clients
+    clients,
+    xuiClients: xuiClientSnapshots
   };
 }
 
@@ -67,6 +80,9 @@ function getResellerLiveUsage(reseller) {
 
 function getResellerStats(reseller) {
   const active = getActiveClients(reseller.id);
+  const xuiClients = db.prepare(
+    'SELECT id, email, quota_gb, usage_gb, expiry_date, status FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
+  ).all(reseller.id);
   const allocated = getAllocatedQuotaSum(reseller.id);
   const totalCommitted = allocated + (reseller.consumed_quota_gb || 0);
   const allocatedConnections = getAllocatedConnectionsSum(reseller.id);
@@ -76,8 +92,8 @@ function getResellerStats(reseller) {
   const liveUsage = buildLiveUsageSnapshot(reseller, active);
 
   let onlineTotal = 0;
-  let lockedCount = 0;
-  let expiredCount = 0;
+  let lockedCount = xuiClients.filter((client) => client.status !== 'active').length;
+  let expiredCount = xuiClients.filter((client) => client.status === 'locked_expired').length;
   const clientsWithLive = active.map((c, index) => {
     const usageGb = liveUsage.clients[index].usageGb;
     const online = c.type === 'ssh' ? (onlineCounts.get(c.identifier) || 0) : null;
@@ -88,7 +104,7 @@ function getResellerStats(reseller) {
   });
 
   return {
-    activeClientCount: active.length,
+    activeClientCount: active.length + xuiClients.length,
     onlineClientCount: onlineTotal,
     lockedClientCount: lockedCount,
     expiredClientCount: expiredCount,
@@ -106,7 +122,8 @@ function getResellerStats(reseller) {
     // room to over-allocate beyond the reseller's actual data_quota_gb.
     totalCommittedGb: totalCommitted,
     allocatedConnections: allocatedConnections,
-    clients: clientsWithLive
+    clients: clientsWithLive,
+    xuiClients: liveUsage.xuiClients
   };
 }
 
@@ -128,17 +145,27 @@ function assertConnectionsWithinLimit(reseller, maxConnections, excludeClientId)
 }
 
 // Throws with a human-readable French message if the reseller cannot create this client.
-function assertCanCreateClient(reseller, { quotaGb, protocols, maxConnections, type }) {
+function assertCanCreateClient(reseller, { quotaGb, protocols, maxConnections, type, excludeXuiAccountId }) {
   if (reseller.status !== 'active') {
     throw new Error('Votre compte reseller est verrouillé, vous ne pouvez pas créer de nouveaux comptes.');
   }
 
   const stats = getResellerStats(reseller);
-  if (stats.activeClientCount >= reseller.max_users) {
+  const excludedXuiAccount = excludeXuiAccountId
+    ? db.prepare('SELECT id FROM xui_clients WHERE id = ? AND reseller_id = ? AND deleted = 0')
+      .get(excludeXuiAccountId, reseller.id)
+    : null;
+  if (stats.activeClientCount - (excludedXuiAccount ? 1 : 0) >= reseller.max_users) {
     throw new Error(`Limite atteinte : votre compte permet au maximum ${reseller.max_users} utilisateur(s) actif(s).`);
   }
 
   const allowedProtocols = JSON.parse(reseller.protocols || '[]');
+  if (type !== 'xui' && (protocols || []).includes('xui')) {
+    throw new Error('Le protocole XUI doit être géré depuis la page dédiée aux tunnels 3x-ui.');
+  }
+  if (type === 'xui' && (protocols || []).some((protocol) => protocol !== 'xui')) {
+    throw new Error('Type de protocole invalide pour un compte XUI.');
+  }
   for (const p of protocols || []) {
     if (!allowedProtocols.includes(p)) {
       throw new Error(`Protocole non autorisé pour votre compte : ${p}`);
@@ -157,7 +184,10 @@ function assertCanCreateClient(reseller, { quotaGb, protocols, maxConnections, t
     throw new Error('Votre compte a un quota de data limité : vous devez fixer un quota précis pour ce client (pas "illimité").');
   }
 
-  const projected = stats.totalCommittedGb + quotaGb;
+  const excludedQuota = excludedXuiAccount
+    ? (db.prepare('SELECT quota_gb FROM xui_clients WHERE id = ?').get(excludeXuiAccount.id).quota_gb || 0)
+    : 0;
+  const projected = stats.totalCommittedGb - excludedQuota + quotaGb;
   if (projected > reseller.data_quota_gb) {
     const remaining = getRemainingSellableQuotaGb(reseller.data_quota_gb, stats.totalCommittedGb);
     throw new Error(`Quota insuffisant : il ne vous reste que ${format.formatDataSize(remaining, 'fr')} disponibles sur votre quota total.`);

@@ -57,6 +57,14 @@ env_set() {
 
 restart_panel() { systemctl restart novaxpanel && print_success "Service novaxpanel redémarré."; }
 
+sqlite_db_check() {
+  node "$PROJECT_DIR/deploy/sqlite-backup.js" check "$1"
+}
+
+sqlite_db_backup() {
+  node "$PROJECT_DIR/deploy/sqlite-backup.js" backup "$1" "$2"
+}
+
 # ================= Commands =================
 
 cmd_status() {
@@ -274,10 +282,55 @@ cmd_backup() {
   print_header "                    BACKUP"
   sep_double
   local dir="/root/novaxpanel-backups"
-  mkdir -p "$dir"
-  local file="$dir/novaxpanel-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-  tar -czf "$file" -C "$PROJECT_DIR" .env db/panel.sqlite3 2>/dev/null || \
-  tar -czf "$file" -C "$PROJECT_DIR" .env
+  local database="$PROJECT_DIR/db/panel.sqlite3"
+  local timestamp
+  local file
+  local temporary_archive
+  local staging
+
+  if [[ ! -f "$ENV_FILE" || ! -f "$database" ]]; then
+    print_error "The TFLOW .env file or panel database is missing; no complete backup was created."
+    sep_short
+    return 1
+  fi
+  if ! mkdir -p "$dir" || ! chmod 700 "$dir"; then
+    print_error "Cannot prepare the private backup directory."
+    sep_short
+    return 1
+  fi
+  staging=$(mktemp -d "$dir/.staging.XXXXXX") || {
+    print_error "Cannot create a temporary backup directory."
+    sep_short
+    return 1
+  }
+  if ! mkdir -p "$staging/db" || ! chmod 700 "$staging"; then
+    rm -rf -- "$staging"
+    print_error "Cannot prepare temporary backup files."
+    sep_short
+    return 1
+  fi
+  if ! install -m 600 "$ENV_FILE" "$staging/.env" ||
+     ! sqlite_db_backup "$database" "$staging/db/panel.sqlite3"; then
+    rm -rf -- "$staging"
+    print_error "Backup failed; no archive was published."
+    sep_short
+    return 1
+  fi
+
+  timestamp="$(date +%Y%m%d-%H%M%S)"
+  file="$dir/novaxpanel-backup-$timestamp-$$.tar.gz"
+  temporary_archive="$dir/.backup-$timestamp-$$.tar.gz"
+  if ! tar -czf "$temporary_archive" -C "$staging" .env db/panel.sqlite3 ||
+     ! tar -tzf "$temporary_archive" >/dev/null ||
+     ! chmod 600 "$temporary_archive" ||
+     ! mv "$temporary_archive" "$file"; then
+    rm -f -- "$temporary_archive"
+    rm -rf -- "$staging"
+    print_error "Archive creation or verification failed; no backup was published."
+    sep_short
+    return 1
+  fi
+  rm -rf -- "$staging"
   print_success "Backup created: ${C_GREEN}$file${NC}"
   sep_short
 }
@@ -287,20 +340,106 @@ cmd_restore() {
   print_header "                    RESTORE BACKUP"
   sep_double
   local dir="/root/novaxpanel-backups"
-  if [[ ! -d "$dir" ]] || [[ -z "$(ls -A "$dir" 2>/dev/null)" ]]; then
+  if [[ ! -d "$dir" ]]; then
     print_error "No backup found in $dir."
     sep_short
     return 1
   fi
+  local backups=("$dir"/*.tar.gz)
+  if [[ ! -e "${backups[0]}" ]]; then
+    print_error "No backup archive found in $dir."
+    sep_short
+    return 1
+  fi
+  local staging
+  local env_restore_tmp
+  local db_restore_tmp
   print_info "Available backups:"
   sep_short
-  select f in "$dir"/*.tar.gz "Cancel"; do
+  select f in "${backups[@]}" "Cancel"; do
     [[ "$f" == "Cancel" || -z "$f" ]] && { print_warning "Restore cancelled."; return; }
+    if [[ ! -f "$f" ]]; then
+      print_error "Selected backup is not a regular file."
+      return 1
+    fi
     print_warning "This will overwrite the current config (.env) and database."
     read -r -p "$(echo -e "${C_YELLOW}Continue ? (y/N) ${NC}")" c
     [[ "$c" =~ ^[yY] ]] || { print_warning "Restore cancelled."; return; }
-    tar -xzf "$f" -C "$PROJECT_DIR"
-    restart_panel
+
+    local members
+    if ! members="$(tar -tzf "$f")"; then
+      print_error "Selected backup is not a readable tar.gz archive."
+      return 1
+    fi
+    local has_env=false
+    local has_database=false
+    local invalid_member=false
+    local member
+    while IFS= read -r member; do
+      case "$member" in
+        .env) has_env=true ;;
+        db|db/) ;;
+        db/panel.sqlite3) has_database=true ;;
+        *) invalid_member=true ;;
+      esac
+    done <<< "$members"
+    if [[ "$invalid_member" == true || "$has_env" != true || "$has_database" != true ]]; then
+      print_error "Backup rejected: it must contain only the TFLOW .env and panel database."
+      return 1
+    fi
+
+    staging="$(mktemp -d "$dir/.restore.XXXXXX")" || {
+      print_error "Cannot create a temporary restore directory."
+      return 1
+    }
+    if ! tar -xzf "$f" -C "$staging" -- .env db/panel.sqlite3 ||
+       [[ -L "$staging/.env" || ! -f "$staging/.env" ||
+          -L "$staging/db" || ! -d "$staging/db" ||
+          -L "$staging/db/panel.sqlite3" || ! -f "$staging/db/panel.sqlite3" ]] ||
+       ! sqlite_db_check "$staging/db/panel.sqlite3"; then
+      rm -rf -- "$staging"
+      print_error "Backup extraction or database validation failed; current files were not changed."
+      return 1
+    fi
+
+    if ! cmd_backup >/dev/null; then
+      rm -rf -- "$staging"
+      print_error "Could not create a safety backup of the current panel."
+      return 1
+    fi
+    env_restore_tmp="$PROJECT_DIR/.env.restore.$$"
+    db_restore_tmp="$PROJECT_DIR/db/.panel.sqlite3.restore.$$"
+    if ! install -m 600 "$staging/.env" "$env_restore_tmp" ||
+       ! install -m 600 "$staging/db/panel.sqlite3" "$db_restore_tmp"; then
+      rm -f -- "$env_restore_tmp" "$db_restore_tmp"
+      rm -rf -- "$staging"
+      print_error "Could not stage restored files; current files were not changed."
+      return 1
+    fi
+    if ! systemctl stop novaxpanel; then
+      rm -f -- "$env_restore_tmp" "$db_restore_tmp"
+      rm -rf -- "$staging"
+      print_error "Could not stop novaxpanel; current files were not changed."
+      return 1
+    fi
+    rm -f -- "$PROJECT_DIR/db/panel.sqlite3-wal" "$PROJECT_DIR/db/panel.sqlite3-shm"
+    if ! mv -f "$env_restore_tmp" "$ENV_FILE" ||
+       ! mv -f "$db_restore_tmp" "$PROJECT_DIR/db/panel.sqlite3"; then
+      rm -f -- "$env_restore_tmp" "$db_restore_tmp"
+      rm -rf -- "$staging"
+      if ! systemctl start novaxpanel; then
+        print_error "Restore could not replace all files, and novaxpanel did not restart. Safety backup: $dir."
+        return 1
+      fi
+      print_error "Restore could not replace all files. The safety backup is available in $dir."
+      return 1
+    fi
+    rm -rf -- "$staging"
+    if ! systemctl restart novaxpanel; then
+      print_error "Files restored, but novaxpanel did not restart. Check the service logs."
+      sep_short
+      return 1
+    fi
     print_success "Restoration completed from ${C_GREEN}$f${NC}"
     sep_short
     return

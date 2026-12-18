@@ -1,0 +1,103 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('usage refresh repairs legacy XUI quotas and restores accounts locked only by the unit bug', async (t) => {
+  const modulePaths = [
+    '../db/database',
+    '../config',
+    '../lib/audit',
+    '../lib/quota',
+    '../lib/xuiApi',
+    '../lib/xuiAccounts'
+  ].map((path) => require.resolve(path));
+  const previousModules = modulePaths.map((path) => require.cache[path]);
+  const account = {
+    id: 3,
+    reseller_id: 7,
+    email: 'legacy-client',
+    quota_gb: 5,
+    usage_gb: 0,
+    last_up_bytes: 0,
+    last_down_bytes: 0,
+    status: 'locked_expired',
+    expiry_date: null
+  };
+  const writes = [];
+  const remoteUpdates = [];
+  const dbPath = modulePaths[0];
+  const configPath = modulePaths[1];
+  const auditPath = modulePaths[2];
+  const quotaPath = modulePaths[3];
+
+  require.cache[dbPath] = {
+    id: dbPath,
+    filename: dbPath,
+    loaded: true,
+    exports: {
+      prepare: (sql) => ({
+        all: () => sql.includes('FROM xui_clients') ? [account] : [],
+        run: (...args) => writes.push({ sql, args })
+      }),
+      transaction: (callback) => callback
+    }
+  };
+  require.cache[configPath] = {
+    id: configPath,
+    filename: configPath,
+    loaded: true,
+    exports: {
+      XUI_API_URL: 'http://127.0.0.1:2053/base',
+      XUI_API_TOKEN: 'test-token'
+    }
+  };
+  require.cache[auditPath] = {
+    id: auditPath,
+    filename: auditPath,
+    loaded: true,
+    exports: { log: (...args) => writes.push({ audit: args }) }
+  };
+  require.cache[quotaPath] = {
+    id: quotaPath,
+    filename: quotaPath,
+    loaded: true,
+    exports: {}
+  };
+
+  const originalFetch = global.fetch;
+  global.fetch = async (url, options) => {
+    if (String(url).endsWith('/panel/api/clients/list')) {
+      return new Response(JSON.stringify({
+        success: true,
+        obj: [{
+          email: account.email,
+          totalGB: 5,
+          enable: false,
+          traffic: { up: 1024, down: 2048 }
+        }]
+      }), { status: 200 });
+    }
+    if (String(url).endsWith(`/panel/api/clients/update/${account.email}`)) {
+      remoteUpdates.push(JSON.parse(options.body));
+      return new Response(JSON.stringify({ success: true, obj: null }), { status: 200 });
+    }
+    throw new Error(`Unexpected XUI request: ${url}`);
+  };
+
+  delete require.cache[modulePaths[4]];
+  delete require.cache[modulePaths[5]];
+  const xuiAccounts = require('../lib/xuiAccounts');
+  t.after(() => {
+    global.fetch = originalFetch;
+    for (let index = 0; index < modulePaths.length; index += 1) {
+      delete require.cache[modulePaths[index]];
+      if (previousModules[index]) require.cache[modulePaths[index]] = previousModules[index];
+    }
+  });
+
+  await xuiAccounts.refreshUsage({ force: true });
+
+  assert.deepEqual(remoteUpdates, [{ totalGB: 5 * (1024 ** 3), enable: true }]);
+  assert.ok(writes.some(({ sql, args }) =>
+    typeof sql === 'string' && sql.includes('SET usage_gb = ?') && args[3] === 'active'));
+  assert.ok(writes.some(({ audit }) => audit && audit[2] === 'xui_quota_unit_repair'));
+});

@@ -5,6 +5,8 @@ const SETTING_KEY = 'mobile_profile_v1';
 const STORAGE_AAD = Buffer.from('TFLOW-MOBILE-PROFILE-V1', 'utf8');
 const DEFAULT_TEMPLATE = {
   appVersion: 22,
+  Engine: 'ssh',
+  CoreConfig: '',
   ConfigValidityDate: 0,
   ConnectionMode: 'MODO_HTTP',
   isHTTPDirect: false,
@@ -28,6 +30,8 @@ const DEFAULT_TEMPLATE = {
 };
 const REQUIRED_FIELDS = {
   appVersion: 'number',
+  Engine: 'string',
+  CoreConfig: 'string',
   ConfigValidityDate: 'number',
   ConnectionMode: 'string',
   isHTTPDirect: 'boolean',
@@ -63,19 +67,83 @@ function validateTemplate(template) {
   if (!template || typeof template !== 'object' || Array.isArray(template)) {
     throw new Error('La configuration mobile doit être un objet JSON.');
   }
+  const normalized = { ...DEFAULT_TEMPLATE, ...template };
   for (const [field, type] of Object.entries(REQUIRED_FIELDS)) {
-    if (typeof template[field] !== type) {
+    if (typeof normalized[field] !== type) {
       throw new Error(`Champ de configuration mobile invalide : ${field}.`);
     }
   }
-  if (!Number.isInteger(template.appVersion) || template.appVersion < 22) {
+  if (!Number.isInteger(normalized.appVersion) || normalized.appVersion < 22) {
     throw new Error('La configuration mobile doit utiliser appVersion 22 ou supérieur.');
   }
-  if (!['MODO_HTTP', 'MODO_HTTPS'].includes(template.ConnectionMode)) {
+  if (!['ssh', 'xray', 'v2ray'].includes(normalized.Engine)) {
+    throw new Error('Engine doit être ssh, xray ou v2ray.');
+  }
+  if (!['MODO_HTTP', 'MODO_HTTPS'].includes(normalized.ConnectionMode)) {
     throw new Error('ConnectionMode doit être MODO_HTTP ou MODO_HTTPS.');
   }
-  if (!template.ServerSSH.trim()) throw new Error('ServerSSH ne peut pas être vide.');
-  return JSON.parse(JSON.stringify(template));
+  if (normalized.Engine === 'ssh' && !normalized.ServerSSH.trim()) {
+    throw new Error('ServerSSH ne peut pas être vide.');
+  }
+  if (normalized.Engine !== 'ssh') {
+    if (!normalized.CoreConfig.trim() || normalized.CoreConfig.length > 24 * 1024) {
+      throw new Error('CoreConfig est vide ou dépasse 24 Ko.');
+    }
+    let coreConfig;
+    try {
+      coreConfig = JSON.parse(normalized.CoreConfig);
+    } catch {
+      throw new Error('CoreConfig doit être un JSON valide.');
+    }
+    if (!coreConfig || typeof coreConfig !== 'object' || Array.isArray(coreConfig)
+      || !Array.isArray(coreConfig.outbounds) || coreConfig.outbounds.length === 0) {
+      throw new Error('CoreConfig doit contenir au moins un outbound.');
+    }
+    if (!hasVlessUser(coreConfig)) {
+      throw new Error('CoreConfig doit contenir un utilisateur VLESS dont l’ID sera fourni par le compte 3x-ui associé.');
+    }
+  }
+  return JSON.parse(JSON.stringify(normalized));
+}
+
+function hasVlessUser(coreConfig) {
+  return coreConfig.outbounds.some((outbound) => outbound
+    && outbound.protocol === 'vless'
+    && outbound.settings
+    && Array.isArray(outbound.settings.vnext)
+    && outbound.settings.vnext.some((server) => server
+      && Array.isArray(server.users)
+      && server.users.some((user) => user && typeof user.id === 'string' && user.id.trim())));
+}
+
+function bindXuiClientUuid(coreConfigText, clientUuid) {
+  if (typeof clientUuid !== 'string'
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientUuid)) {
+    throw new Error('3x-ui n’a pas fourni un UUID client valide.');
+  }
+  const coreConfig = JSON.parse(coreConfigText);
+  let bound = 0;
+  for (const outbound of coreConfig.outbounds) {
+    if (outbound.protocol !== 'vless'
+      || !outbound.settings
+      || !Array.isArray(outbound.settings.vnext)) continue;
+    for (const server of outbound.settings.vnext) {
+      if (!server || !Array.isArray(server.users)) continue;
+      for (const user of server.users) {
+        if (!user || typeof user !== 'object') continue;
+        user.id = clientUuid;
+        bound += 1;
+      }
+    }
+  }
+  if (!bound) {
+    throw new Error('CoreConfig ne contient aucun ID utilisateur VLESS à remplacer.');
+  }
+  const boundConfig = JSON.stringify(coreConfig);
+  if (Buffer.byteLength(boundConfig, 'utf8') > 24 * 1024) {
+    throw new Error('CoreConfig dépasse 24 Ko après insertion de l’UUID 3x-ui.');
+  }
+  return boundConfig;
 }
 
 function defaultTemplate() {
@@ -88,6 +156,8 @@ function createTemplateFromForm(form) {
   const checked = (name) => fields[name] === 'on';
   return validateTemplate({
     ...DEFAULT_TEMPLATE,
+    Engine: text('Engine').toLowerCase() || DEFAULT_TEMPLATE.Engine,
+    CoreConfig: text('CoreConfig').trim(),
     ConnectionMode: text('ConnectionMode') || DEFAULT_TEMPLATE.ConnectionMode,
     isHTTPDirect: checked('isHTTPDirect'),
     isPayloadAfterTLS: checked('isPayloadAfterTLS'),
@@ -182,5 +252,6 @@ module.exports = {
   isConfigured,
   isStorageKeyConfigured,
   defaultTemplate,
-  createTemplateFromForm
+  createTemplateFromForm,
+  bindXuiClientUuid
 };

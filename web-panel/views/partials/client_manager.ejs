@@ -28,7 +28,7 @@
       </div>
       <label><%= t('clients.protocols_for_account') %></label>
       <div class="checkbox-row">
-        <% allowedProtocols.filter(p => p.key !== 'zivpn').forEach(p => { %>
+        <% allowedProtocols.filter(p => p.key !== 'zivpn' && p.key !== 'xui').forEach(p => { %>
           <label class="checkbox-pill"><input type="checkbox" name="protocols" value="<%= p.key %>" checked> <%= p.label %></label>
         <% }) %>
       </div>
@@ -73,28 +73,37 @@
     <div class="empty-state"><%= t('clients.empty') %></div>
   <% } else { %>
   <div class="client-filter-bar" data-client-filters>
-    <label>
-      <%= t('clients.filter.search') %>
-      <input type="search" data-client-filter-search placeholder="<%= t('clients.filter.search_placeholder') %>" autocomplete="off">
-    </label>
-    <label>
-      <%= t('clients.filter.status') %>
-      <select data-client-filter-status>
-        <option value=""><%= t('clients.filter.all_statuses') %></option>
-        <option value="active"><%= t('clients.status.active') %></option>
-        <option value="locked_manual"><%= t('clients.status.locked_manual') %></option>
-        <option value="locked_expired"><%= t('clients.status.locked_expired') %></option>
-        <option value="locked_reseller"><%= t('clients.status.locked_reseller') %></option>
-      </select>
-    </label>
-    <label>
-      <%= t('clients.filter.type') %>
-      <select data-client-filter-type>
-        <option value=""><%= t('clients.filter.all_types') %></option>
-        <option value="ssh">SSH</option>
-        <option value="zivpn">ZiVPN</option>
-      </select>
-    </label>
+    <div class="client-filter-controls">
+      <label>
+        <%= t('clients.filter.search') %>
+        <input type="search" data-client-filter-search placeholder="<%= t('clients.filter.search_placeholder') %>" autocomplete="off">
+      </label>
+      <label>
+        <%= t('clients.filter.type') %>
+        <select data-client-filter-type>
+          <option value=""><%= t('clients.filter.all_types') %></option>
+          <option value="ssh">SSH</option>
+          <option value="zivpn">ZiVPN</option>
+        </select>
+      </label>
+    </div>
+    <div class="client-filter-chips" role="group" aria-label="<%= t('clients.filter.status') %>">
+      <% [
+        ['all', 'clients.filter.all'],
+        ['active', 'clients.filter.active'],
+        ['online', 'clients.filter.online'],
+        ['expired', 'clients.filter.expired'],
+        ['blocked', 'clients.filter.blocked']
+      ].forEach(([value, labelKey], index) => { %>
+        <button type="button"
+                class="client-filter-chip<%= index === 0 ? ' is-selected' : '' %>"
+                data-client-filter-chip="<%= value %>"
+                aria-pressed="<%= index === 0 ? 'true' : 'false' %>">
+          <%= t(labelKey) %>
+          <strong data-client-filter-chip-count>0</strong>
+        </button>
+      <% }) %>
+    </div>
     <span class="client-filter-count" data-client-filter-count data-count-label="<%= t('clients.filter.count') %>" aria-live="polite"></span>
   </div>
   <div class="table-scroll">
@@ -104,7 +113,7 @@
     </thead>
     <tbody>
       <% clients.forEach(c => { %>
-      <tr data-client-filter-row="<%= c.id %>" data-client-filter-identifier="<%= c.identifier %>" data-client-filter-type="<%= c.type %>" data-client-filter-status="<%= c.status %>"<% if (c.type === 'ssh') { %> data-live-client-id="<%= c.id %>"<% } %>>
+      <tr data-client-filter-row="<%= c.id %>" data-client-filter-identifier="<%= c.identifier %>" data-client-filter-type="<%= c.type %>" data-client-filter-status="<%= c.status %>" data-client-filter-online="<%= c.type === 'ssh' && c.onlineCount > 0 ? '1' : '0' %>"<% if (c.type === 'ssh') { %> data-live-client-id="<%= c.id %>"<% } %>>
         <td class="mono">
           <%= c.identifier %>
           <div class="quota-text"><%= c.mobile_id_hash ? t('clients.mobile_linked') : t('clients.mobile_not_linked') %></div>
@@ -139,6 +148,18 @@
             </button>
             <div class="action-menu-dropdown">
               <button type="button" class="action-menu-item" data-copy-target="copy-<%= c.id %>" data-copied-label="<%= t('common.copied') %>"><%= t('clients.btn.copy_info') %></button>
+              <form method="POST" action="<%= clientBase %>/<%= c.id %>/usage-link" class="inline"
+                    data-confirm="<%= c.usage_share_token_hash ? t('clients.share.rotate_confirm') : '' %>"
+                    onsubmit="return !this.dataset.confirm || confirm(this.dataset.confirm);">
+                <button class="action-menu-item" type="submit"><%= c.usage_share_token_hash ? t('clients.btn.rotate_usage_link') : t('clients.btn.create_usage_link') %></button>
+              </form>
+              <% if (c.usage_share_token_hash) { %>
+                <form method="POST" action="<%= clientBase %>/<%= c.id %>/revoke-usage-link" class="inline"
+                      data-confirm="<%= t('clients.share.revoke_confirm') %>"
+                      onsubmit="return confirm(this.dataset.confirm);">
+                  <button class="action-menu-item danger" type="submit"><%= t('clients.btn.revoke_usage_link') %></button>
+                </form>
+              <% } %>
               <button type="button" class="action-menu-item" onclick="toggleRow('conn-<%= c.id %>')"><%= t('clients.btn.connection') %></button>
               <button type="button" class="action-menu-item" onclick="toggleRow('edit-<%= c.id %>')"><%= t('clients.btn.edit') %></button>
               <button type="button" class="action-menu-item" onclick="toggleRow('pwd-<%= c.id %>')"><%= t('clients.btn.change_password') %></button>

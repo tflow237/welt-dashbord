@@ -1,6 +1,28 @@
 const MAX_BODY_BYTES = 16 * 1024;
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 const PROFILE_PATH = '/api/mobile/profile';
 const LIVE_PATH = '/api/mobile/live';
+
+function isEncryptedRequestEnvelope(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1) return false;
+  const { encryptedKey, iv, ciphertext } = value;
+  if (typeof encryptedKey !== 'string' || typeof iv !== 'string' || typeof ciphertext !== 'string'
+    || !BASE64_PATTERN.test(encryptedKey) || !BASE64_PATTERN.test(iv) || !BASE64_PATTERN.test(ciphertext)) {
+    return false;
+  }
+  try {
+    const keyBytes = Uint8Array.from(atob(encryptedKey), (character) => character.charCodeAt(0));
+    const ivBytes = Uint8Array.from(atob(iv), (character) => character.charCodeAt(0));
+    const ciphertextBytes = Uint8Array.from(atob(ciphertext), (character) => character.charCodeAt(0));
+    return btoa(String.fromCharCode(...keyBytes)) === encryptedKey
+      && keyBytes.length >= 256 && keyBytes.length <= 512
+      && btoa(String.fromCharCode(...ivBytes)) === iv && ivBytes.length === 12
+      && btoa(String.fromCharCode(...ciphertextBytes)) === ciphertext
+      && ciphertextBytes.length >= 16 && ciphertextBytes.length <= MAX_BODY_BYTES;
+  } catch {
+    return false;
+  }
+}
 
 function jsonResponse(body, status, extraHeaders) {
   const headers = new Headers(extraHeaders || {});
@@ -59,6 +81,15 @@ async function proxyHttp(request, env, origin) {
 
   const body = await request.arrayBuffer();
   if (body.byteLength > MAX_BODY_BYTES) return jsonResponse({ error: 'Request too large.' }, 413);
+  let envelope;
+  try {
+    envelope = JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return jsonResponse({ error: 'Expected an encrypted request envelope.' }, 400);
+  }
+  if (!isEncryptedRequestEnvelope(envelope)) {
+    return jsonResponse({ error: 'Expected an encrypted request envelope.' }, 400);
+  }
 
   const upstream = await fetch(new URL(PROFILE_PATH, origin), {
     method: 'POST',

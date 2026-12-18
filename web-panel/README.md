@@ -17,12 +17,134 @@ share the same files** (`/etc/novaxtunnel/users.db`, `/etc/zivpn/config.json`,
   the limits set by the admin. Sees their own online users vs. max allowed,
   quota consumed vs. quota authorized, and how many of their client accounts
   are currently locked or expired.
+- **3x-ui tunnel management**: admins can inspect and manage XUI inbounds;
+  resellers explicitly authorized for XUI can create, edit, suspend, delete,
+  and share their own XUI clients. XUI usage and allocated quotas are included
+  in the reseller totals; generated connection links and QR codes stay local.
+- **Private client usage link**: every new account receives a unique,
+  read-only link to its name, metered usage (SSH), quota, and expiry. The link
+  expires with the client account; resellers can create, rotate, or revoke it.
+  The token is random, stored only as a SHA-256 hash in the panel database, and
+  is sent in the URL fragment so normal HTTP requests and referrer headers do
+  not include it. The public page can refresh while open and offers browser
+  alerts for usage milestones, low quota, and imminent expiry when permitted.
+- **Client list filters**: search accounts and filter all, active, online,
+  expired, or blocked accounts with live counts.
 - **Cascading lock**: when a reseller expires, all of their client accounts
   are automatically locked (SSH: `usermod -L` + killed sessions; ZiVPN:
   password removed from active config). Extending the expiry date
   re-activates everything automatically (checked every 2 minutes).
 - **Deleting a client** keeps its allocated quota counted in the reseller's
   total consumed quota.
+
+## 3x-ui integration
+
+TFLOW connects to the local 3x-ui API on the same VPS. Create an
+**admin-scoped API token** in 3x-ui, then set these values in
+`web-panel/.env`:
+
+```dotenv
+XUI_API_URL=http://127.0.0.1:2053/your-3x-ui-base-path
+XUI_API_TOKEN=your-admin-scoped-token
+```
+
+Use the port and base path configured in 3x-ui. Keep the token in `.env`; it is
+used only by the TFLOW server and is never sent to the browser. The connector
+accepts loopback URLs only. Restart `novaxpanel` after changing the settings.
+
+Admins use **Tunnels 3x-ui** to review traffic and inbounds and to create,
+update, or remove inbound configurations. The JSON editor supports 3x-ui's
+protocol-specific settings; client records are preserved during inbound edits,
+and TFLOW blocks deleting an inbound that is still assigned to managed reseller
+clients.
+
+To authorize a reseller, enable **3x-ui Tunnels** in that reseller's protocol
+permissions. They can then manage their own client records on active inbounds.
+Each XUI client is tied to one reseller in TFLOW; other resellers cannot access
+it. XUI quotas are entered as whole GB; TFLOW converts them to the byte values
+expected by 3x-ui and repairs tracked accounts created by older TFLOW versions
+with the previous unit mismatch. Usage is sampled from the 3x-ui API,
+accumulated across traffic-counter resets, included in reseller quota
+calculations, and checked by the existing two-minute enforcement cycle. Admins
+can also enable or disable inbounds without editing their protocol settings.
+Clients created directly in 3x-ui are not automatically assigned to a
+reseller in TFLOW.
+
+## Mobile Xray/V2Ray profiles and Cloudflare Worker
+
+The admin page **Mobile profile** stores one default profile for linked mobile
+accounts. Select **SSH**, **Xray**, or **V2Ray**; for Xray/V2Ray paste a complete
+client JSON configuration with at least one outbound. SSH credentials are only
+added to SSH profiles. The Android app uses the bundled Xray Core runtime for
+both Xray and V2Ray-compatible JSON.
+
+The Cloudflare Worker is an HTTPS gateway, not the VPN server. It forwards the
+encrypted profile envelope between the app and the VPS without reading the
+configuration. Install/deploy it from `mobile-worker/README.md`; set the Worker
+upstream to the HTTPS origin of this panel and use the same random shared
+secret on the Worker and the VPS. Set the VPS mobile storage key, signing
+private-key file, and RSA request-decryption private-key file, then restart
+`novaxpanel`. Build SecondVPN with the Worker URL, signing **public** key, and
+request-encryption **public** key. The app encrypts profile requests and live
+authentication to the VPS; the Cloudflare Worker forwards the ciphertext
+without access to those values. Successful profile and live-quota responses
+remain encrypted for the app installation and signed by the VPS. For SSH, link
+the app installation ID to the SSH client. For Xray/V2Ray, link it to a
+TFLOW-managed 3x-ui client when creating or
+editing that client. TFLOW retrieves that account's UUID from the local 3x-ui
+API, replaces the VLESS user IDs in the profile, and uses the XUI account's
+status and quota. Save the matching profile in the admin page and tap
+**Update profile** in the app.
+
+The Core JSON is an admin-supplied template, not a built-in sample. It must
+contain a VLESS user; the configured ID value is replaced at delivery with the
+UUID of the XUI account linked to that app installation. The app installation
+must be linked to an XUI account for Xray/V2Ray, or to an SSH account for SSH.
+
+### Install alongside 3x-ui/HAProxy without taking their ports
+
+Do not bind TFLOW to a port already used by 3x-ui, HAProxy, or another web
+service. Check listeners first:
+
+```bash
+sudo ss -ltnup
+sudo systemctl status x-ui haproxy nginx --no-pager
+```
+
+For a server where HAProxy already owns 80/443 and 3x-ui uses (for example)
+2053, a safe layout is:
+
+- Keep 3x-ui and HAProxy running on their existing ports.
+- Run the TFLOW web panel directly with TLS on a free Cloudflare-supported
+  HTTPS port such as **8443** (`TLS_MODE=node`); do not choose 2053 if 3x-ui
+  already uses it.
+- Obtain the certificate with Cloudflare DNS-01 so the installer does not need
+  to stop HAProxy for an HTTP-01 challenge.
+- Keep the panel's XUI API connection on loopback, e.g.
+  `XUI_API_URL=http://127.0.0.1:2053/<configured-base-path>`.
+- Configure the Worker upstream as
+  `PANEL_API_ORIGIN=https://panel.example.com:8443`. In `TLS_MODE=node`, Node
+  itself serves HTTPS on the chosen port; expose that TLS listener only and
+  keep the XUI API connection loopback-only.
+
+Example installer command (the installer will still ask for certificate
+options and admin credentials):
+
+```bash
+sudo bash deploy/install.sh --domain panel.example.com --tls-mode node --port 8443
+```
+
+If 8443 is occupied, pick another free HTTPS port supported by Cloudflare
+Workers and verify it is also open in the VPS firewall. Do not blindly use
+80/443 or replace the existing reverse proxy. If you already have Nginx
+listening, you can instead use `--tls-mode nginx --port <free-public-port>
+--app-port <free-app-port>`; the Node HTTP app stays on the internal app port
+while Nginx serves HTTPS. Retain existing sites and inspect the generated
+Nginx configuration before reloading it.
+
+The Worker synchronizes profile **configuration**, not engine executables.
+Updating Xray Core itself requires rebuilding the Android AAR/APK and installing
+the new app; deploying the Worker alone cannot update the bundled runtime.
 
 ## ⚠️ Known limitation: ZiVPN data quota
 
@@ -44,6 +166,12 @@ Usage already accumulated by older monitor versions is preserved: those totals
 do not retain separate read/write history, so they cannot be corrected exactly
 after the fact. New SSH usage is counted correctly after the terminal panel is
 updated and its monitor restarted.
+
+Historical per-client traffic charts are not available yet: the current
+bandwidth files hold cumulative counters, not timestamped samples. Adding 48
+hour / 30 day charts requires a bounded sampling and retention policy first.
+The public usage link therefore shows the current usage and quota rather than
+inventing historical values.
 
 ## Requirements
 
@@ -112,14 +240,20 @@ novaxpanel tls-mode        # switch between Nginx reverse proxy and Node direct
 novaxpanel admin-user       # rename an admin account
 novaxpanel admin-pass       # change an admin account's password
 novaxpanel secret           # regenerate SESSION_SECRET (logs everyone out)
-novaxpanel backup           # back up .env + SQLite db to /root/novaxpanel-backups
-novaxpanel restore          # restore a previous backup
+novaxpanel backup           # verified, consistent .env + panel DB snapshot
+novaxpanel restore          # validate and restore; makes a safety backup first
 novaxpanel uninstall        # clean uninstall (service, Nginx, cert, data)
 ```
 
 `novaxpanel uninstall` never touches the terminal panel (`menu`) or your
 SSH/ZiVPN accounts — only the web panel itself is removed, with confirmation
 at each destructive step.
+
+Backups contain TFLOW's `.env` and panel database (including reseller and XUI
+ownership records). They do **not** contain the separate 3x-ui database or
+system-level SSH/ZiVPN configuration; use the relevant service's own backup
+procedure for those. SQLite is snapshotted online and integrity-checked, and
+restore rejects unexpected archive paths before changing live files.
 
 ### Troubleshooting
 
@@ -179,4 +313,4 @@ Worth checking on your end:
 - Serve over HTTPS only (default with the installer).
 - Keep the panel behind your firewall — never expose the internal `PORT`
   (e.g. 3000) directly, only the public Nginx port.
-- Run `novaxpanel backup` regularly (backs up `.env` + SQLite db).
+- Run `novaxpanel backup` regularly (backs up `.env` + TFLOW SQLite db).

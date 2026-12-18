@@ -1,0 +1,164 @@
+<%- include('../partials/head', { title: t('xui.reseller.title') + ' — TFLOW' }) %>
+<div class="shell">
+  <%- include('../partials/sidebar', { role: 'reseller' }) %>
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <h1 class="page-title"><%= t('xui.reseller.title') %></h1>
+        <p class="page-sub"><%= t('xui.reseller.subtitle') %></p>
+      </div>
+      <div class="user-chip"><%= username %></div>
+    </div>
+
+    <% if (error) { %><div class="alert error"><%= error %></div><% } %>
+    <% if (success) { %><div class="alert success"><%= success %></div><% } %>
+    <% if (syncWarning) { %>
+      <div class="alert"><b><%= t('xui.reseller.sync_warning') %></b><div><%= syncWarning %></div></div>
+    <% } %>
+
+    <% if (!accessAllowed) { %><div class="alert error"><%= t('xui.reseller.no_access') %></div><% } %>
+    <% if (connectionError) { %><div class="alert error"><%= connectionError %></div><% } %>
+    <% if (accessAllowed) { %>
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-label"><%= t('xui.reseller.clients') %></div>
+          <div class="stat-value"><%= accounts.length %></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><%= t('reseller_dash.stat.quota_consumed') %></div>
+          <div class="stat-value"><%= fmtData(stats.consumedTotalGb) %> / <%= stats.dataQuotaGb == null ? t('common.unlimited') : fmtData(stats.dataQuotaGb) %></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><%= t('reseller_dash.stat.remaining_quota') %></div>
+          <div class="stat-value"><%= stats.remainingQuotaGb == null ? t('common.unlimited') : fmtData(stats.remainingQuotaGb) %></div>
+        </div>
+      </div>
+
+      <% if (!connectionError && !inbounds.length) { %>
+        <div class="alert"><%= t('xui.reseller.no_inbounds') %></div>
+      <% } %>
+
+      <% if (!connectionError && inbounds.length) { %>
+      <div class="panel">
+        <div class="panel-head"><h2><%= t('xui.reseller.create') %></h2></div>
+        <form method="POST" action="/reseller/xui/clients">
+          <div class="grid-2">
+            <div>
+              <label><%= t('xui.reseller.email') %></label>
+              <input name="email" required maxlength="64" pattern="[A-Za-z0-9._@+-]{1,64}" autocomplete="off">
+            </div>
+            <div>
+              <label><%= t('xui.reseller.quota') %></label>
+              <input type="number" name="quotaGb" min="1" step="1" placeholder="<%= t('common.unlimited') %>">
+            </div>
+          </div>
+          <label><%= t('clients.mobile_id_label') %></label>
+          <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false">
+          <div class="server-stat-hint"><%= t('clients.mobile_id_hint') %></div>
+          <label><%= t('xui.reseller.inbounds') %></label>
+          <div class="checkbox-row">
+            <% inbounds.forEach((inbound) => { %>
+              <label class="checkbox-pill">
+                <input type="checkbox" name="inboundIds" value="<%= inbound.id %>">
+                <%= inbound.remark || inbound.protocol %> :<%= inbound.port %>
+              </label>
+            <% }) %>
+          </div>
+          <label><%= t('xui.reseller.expiry') %></label>
+          <input type="date" name="expiryDate">
+          <button class="btn" type="submit"><%= t('xui.reseller.create') %></button>
+        </form>
+      </div>
+      <% } %>
+    <% } %>
+
+    <% if (accessAllowed || accounts.length) { %>
+      <div class="panel">
+        <div class="panel-head"><h2><%= t('xui.reseller.clients') %></h2></div>
+        <% if (!accounts.length) { %>
+          <div class="empty-state"><%= t('xui.reseller.no_clients') %></div>
+        <% } else { %>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th><%= t('xui.reseller.email') %></th><th><%= t('xui.reseller.inbounds') %></th><th><%= t('clients.th.status') %></th><th><%= t('clients.th.quota') %></th><th><%= t('clients.th.expiry') %></th><th></th></tr>
+              </thead>
+              <tbody>
+                <% accounts.forEach((account) => { %>
+                  <tr>
+                    <td class="mono">
+                      <%= account.email %>
+                      <div class="quota-text"><%= account.mobile_id_hash ? t('clients.mobile_linked') : t('clients.mobile_not_linked') %></div>
+                    </td>
+                    <td><%= account.inboundLabels.join(', ') %></td>
+                    <td><span class="pill <%= account.status === 'active' ? 'active' : 'locked_manual' %>"><%= ({
+                      active: t('clients.status.active'),
+                      locked_manual: t('clients.status.locked_manual'),
+                      locked_expired: t('clients.status.locked_expired'),
+                      locked_reseller: t('clients.status.locked_reseller'),
+                      missing_remote: t('xui.reseller.missing_remote')
+                    })[account.status] || account.status %></span></td>
+                    <td class="xui-quota-cell">
+                      <% if (account.quota_gb == null) { %>
+                        <span><%= t('common.unlimited') %></span>
+                        <div class="quota-text"><%= t('common.used') %>: <%= fmtData(account.usage_gb) %></div>
+                      <% } else { %>
+                        <% const usagePercent = account.quota_gb > 0 ? Math.min(100, Math.round((account.usage_gb / account.quota_gb) * 100)) : 0; %>
+                        <div class="xui-quota-meter" role="progressbar" aria-label="<%= t('common.used') %>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= usagePercent %>">
+                          <span class="<%= usagePercent >= 100 ? 'is-full' : usagePercent >= 80 ? 'is-warning' : '' %>" style="width:<%= usagePercent %>%"></span>
+                        </div>
+                        <div class="quota-text"><%= fmtData(account.usage_gb) %> / <%= fmtData(account.quota_gb) %> (<%= usagePercent %>%)</div>
+                      <% } %>
+                    </td>
+                    <td class="mono"><%= account.expiry_date || t('common.never') %></td>
+                    <td class="actions-cell">
+                      <div class="action-menu" data-action-menu>
+                        <button type="button" class="action-menu-toggle" data-menu-toggle aria-haspopup="true" aria-expanded="false" aria-label="<%= t('clients.btn.actions') %>">•••</button>
+                        <div class="action-menu-dropdown">
+                          <a class="action-menu-item" href="/reseller/xui/clients/<%= account.id %>/links"><%= t('xui.reseller.links') %></a>
+                          <button type="button" class="action-menu-item" onclick="toggleRow('xui-edit-<%= account.id %>')"><%= t('clients.btn.edit') %></button>
+                          <% if (account.status === 'active') { %>
+                            <form method="POST" action="/reseller/xui/clients/<%= account.id %>/toggle">
+                              <input type="hidden" name="enabled" value="false">
+                              <button class="action-menu-item" type="submit"><%= t('clients.btn.lock') %></button>
+                            </form>
+                          <% } else if (account.status !== 'missing_remote') { %>
+                            <form method="POST" action="/reseller/xui/clients/<%= account.id %>/toggle">
+                              <input type="hidden" name="enabled" value="true">
+                              <button class="action-menu-item" type="submit"><%= t('clients.btn.unlock') %></button>
+                            </form>
+                          <% } %>
+                          <form method="POST" action="/reseller/xui/clients/<%= account.id %>/delete" onsubmit="return confirm('<%= t('clients.delete_confirm') %>');">
+                            <button class="action-menu-item danger" type="submit"><%= t('clients.btn.delete') %></button>
+                          </form>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr id="xui-edit-<%= account.id %>" class="hidden-edit">
+                    <td colspan="6" class="detail-row-cell">
+                      <form method="POST" action="/reseller/xui/clients/<%= account.id %>/edit">
+                        <div class="grid-2">
+                          <div><label><%= t('xui.reseller.quota') %></label><input type="number" name="quotaGb" min="1" step="1" value="<%= account.quota_gb == null ? '' : account.quota_gb %>"></div>
+                          <div><label><%= t('xui.reseller.expiry') %></label><input type="date" name="expiryDate" value="<%= account.expiry_date || '' %>"></div>
+                        </div>
+                        <label><%= t('clients.mobile_id_label') %></label>
+                        <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false" placeholder="<%= t('clients.mobile_id_replace') %>">
+                        <% if (account.mobile_id_hash) { %>
+                          <label class="checkbox-pill"><input type="checkbox" name="clearAppInstallationId" value="true"> <%= t('clients.mobile_id_clear') %></label>
+                        <% } %>
+                        <button class="btn small" type="submit"><%= t('common.save') %></button>
+                      </form>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </div>
+    <% } %>
+  </div>
+</div>
+</body>
+</html>

@@ -12,6 +12,12 @@ function getMobileResponseSigningPrivateKey() {
   return (process.env.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY || '').replace(/\\n/g, '\n');
 }
 
+function getMobileRequestDecryptionPrivateKey() {
+  const keyFile = process.env.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY_FILE;
+  if (keyFile) return fs.readFileSync(keyFile, 'utf8');
+  return (process.env.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY || '').replace(/\\n/g, '\n');
+}
+
 module.exports = {
   VERSION: '2.0.0',
 
@@ -34,6 +40,9 @@ module.exports = {
   MOBILE_WORKER_SECRET: process.env.MOBILE_WORKER_SECRET || '',
   MOBILE_PROFILE_STORAGE_KEY: process.env.MOBILE_PROFILE_STORAGE_KEY || '',
   MOBILE_RESPONSE_SIGNING_PRIVATE_KEY: getMobileResponseSigningPrivateKey(),
+  MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY: getMobileRequestDecryptionPrivateKey(),
+  XUI_API_URL: process.env.XUI_API_URL || '',
+  XUI_API_TOKEN: process.env.XUI_API_TOKEN || '',
 
   // Shared with menu.sh
   DB_DIR: '/etc/novaxtunnel',
@@ -58,7 +67,8 @@ module.exports = {
     { key: 'ssh_udp', label: 'SSH UDP Custom' },
     { key: 'ssh_tls', label: 'SSH TLS (Stunnel/HAProxy)' },
     { key: 'slowdns', label: 'SSH SlowDNS' },
-    { key: 'zivpn', label: 'ZIVPN' }
+    { key: 'zivpn', label: 'ZIVPN' },
+    { key: 'xui', label: '3x-ui Tunnels' }
   ],
 
   // Bridge into the terminal panel (menu.sh) for admin-only system-level actions (protocol

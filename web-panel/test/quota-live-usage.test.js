@@ -19,7 +19,9 @@ test('live reseller usage sums active SSH bytes once and applies banked/reset to
     filename: dbPath,
     loaded: true,
     exports: {
-      prepare: () => ({ all: (resellerId) => resellerId === 7 ? rows : [] })
+      prepare: (sql) => ({
+        all: (resellerId) => sql.includes('FROM xui_clients') ? [] : resellerId === 7 ? rows : []
+      })
     }
   };
   require.cache[clientsPath] = {

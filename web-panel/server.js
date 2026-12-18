@@ -15,10 +15,14 @@ require('./db/database'); // bootstraps schema + default admin
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 const resellerRoutes = require('./routes/reseller');
+const xuiAdminRoutes = require('./routes/xuiAdmin');
+const xuiResellerRoutes = require('./routes/xuiReseller');
 const { runEnforcement } = require('./cron/enforcement');
+const xuiAccounts = require('./lib/xuiAccounts');
 const i18n = require('./lib/i18n');
 const format = require('./lib/format');
 const mobileRoutes = require('./routes/mobile');
+const publicUsageRoutes = require('./routes/publicUsage');
 const mobileLive = require('./lib/mobileLive');
 const mobileGatewayAuth = require('./lib/mobileGatewayAuth');
 const { WebSocketServer } = require('ws');
@@ -41,7 +45,7 @@ app.use(helmet({
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 
-app.use(express.urlencoded({ extended: true }));
+app.use(express.urlencoded({ extended: true, limit: '512kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.use(session({
@@ -100,6 +104,9 @@ app.get('/about', (req, res) => res.render('about'));
 app.use(authRoutes);
 app.use('/admin', adminRoutes);
 app.use('/reseller', resellerRoutes);
+app.use('/admin/xui', xuiAdminRoutes);
+app.use('/reseller/xui', xuiResellerRoutes);
+app.use(publicUsageRoutes);
 app.use('/api/mobile', mobileRoutes.router);
 
 app.use((req, res) => res.status(404).send('Page introuvable.'));
@@ -128,6 +135,16 @@ function attachMobileWebSockets(server) {
 try { runEnforcement(); } catch (e) { console.error('Enforcement error (boot):', e.message); }
 cron.schedule('*/2 * * * *', () => {
   try { runEnforcement(); } catch (e) { console.error('Enforcement error:', e.message); }
+});
+if (xuiAccounts.isConfigured()) {
+  xuiAccounts.runEnforcement().catch((error) => console.error('XUI enforcement error (boot):', error.message));
+}
+cron.schedule('*/2 * * * *', async () => {
+  try {
+    await xuiAccounts.runEnforcement();
+  } catch (error) {
+    console.error('XUI enforcement error:', error.message);
+  }
 });
 
 if (servesHttpsDirectly) {

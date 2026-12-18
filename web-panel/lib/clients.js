@@ -4,6 +4,7 @@ const zivpn = require('./zivpn');
 const quota = require('./quota');
 const audit = require('./audit');
 const mobileIdentity = require('./mobileIdentity');
+const usageShare = require('./usageShare');
 
 const SYSTEM_ACTOR = { type: 'system', name: 'system' };
 
@@ -22,7 +23,10 @@ function createClient(resellerId, input, actor) {
   const mobileId = mobileIdentity.normalizeInstallationId(input.appInstallationId);
   const mobileIdHash = mobileId ? mobileIdentity.hashInstallationId(mobileId) : null;
 
-  if (mobileIdHash && db.prepare('SELECT id FROM clients WHERE mobile_id_hash = ? AND deleted = 0').get(mobileIdHash)) {
+  if (mobileIdHash && (
+    db.prepare('SELECT id FROM clients WHERE mobile_id_hash = ? AND deleted = 0').get(mobileIdHash)
+    || db.prepare('SELECT id FROM xui_clients WHERE mobile_id_hash = ? AND deleted = 0').get(mobileIdHash)
+  )) {
     throw new Error('Cet ID d’installation est déjà associé à un autre compte.');
   }
 
@@ -68,8 +72,9 @@ function createClient(resellerId, input, actor) {
     throw new Error('Type de client invalide.');
   }
 
+  const shareToken = usageShare.createTokenPair();
   const stmt = db.prepare(
-    "INSERT INTO clients (reseller_id, type, identifier, protocols, max_connections, quota_gb, expiry_date, mobile_id_hash, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')"
+    "INSERT INTO clients (reseller_id, type, identifier, protocols, max_connections, quota_gb, expiry_date, mobile_id_hash, status, usage_share_token_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)"
   );
   const info = stmt.run(
     resellerId,
@@ -79,13 +84,19 @@ function createClient(resellerId, input, actor) {
     type === 'ssh' ? (parseInt(input.maxConnections, 10) || 1) : null,
     quotaGb,
     input.expiryDate || null,
-    mobileIdHash
+    mobileIdHash,
+    shareToken.tokenHash
   );
 
   audit.log(actor.type, actor.name, 'client_create',
     'Creation du compte ' + type.toUpperCase() + ' "' + identifier + '" (reseller #' + resellerId + ')', resellerId);
 
-  return { id: info.lastInsertRowid, identifier: identifier, password: generatedPassword };
+  return {
+    id: info.lastInsertRowid,
+    identifier: identifier,
+    password: generatedPassword,
+    usageShareToken: shareToken.token
+  };
 }
 
 function deleteClient(clientId, actor) {
@@ -111,7 +122,7 @@ function deleteClient(clientId, actor) {
   }
 
   db.prepare(
-    "UPDATE clients SET deleted = 1, deleted_at = datetime('now'), status = 'deleted', usage_at_deletion_gb = ? WHERE id = ?"
+    "UPDATE clients SET deleted = 1, deleted_at = datetime('now'), status = 'deleted', usage_at_deletion_gb = ?, usage_share_token_hash = NULL WHERE id = ?"
   ).run(usageGb, clientId);
 
   audit.log(actor.type, actor.name, 'client_delete',
@@ -164,7 +175,9 @@ function editClient(clientId, input, actor) {
   if (mobileIdHash) {
     const owner = db.prepare('SELECT id FROM clients WHERE mobile_id_hash = ? AND deleted = 0 AND id != ?')
       .get(mobileIdHash, client.id);
-    if (owner) throw new Error('Cet ID d’installation est déjà associé à un autre compte.');
+    const xuiOwner = db.prepare('SELECT id FROM xui_clients WHERE mobile_id_hash = ? AND deleted = 0')
+      .get(mobileIdHash);
+    if (owner || xuiOwner) throw new Error('Cet ID d’installation est déjà associé à un autre compte.');
   }
 
   if (client.type === 'ssh' && newMaxConn > client.max_connections) {

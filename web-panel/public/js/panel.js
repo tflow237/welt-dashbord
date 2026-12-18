@@ -215,20 +215,44 @@
         relatedRows.get(id).push(row);
       });
       const search = toolbar.querySelector('[data-client-filter-search]');
-      const statusFilter = toolbar.querySelector('[data-client-filter-status]');
       const typeFilter = toolbar.querySelector('[data-client-filter-type]');
       const count = toolbar.querySelector('[data-client-filter-count]');
+      const chips = Array.from(toolbar.querySelectorAll('[data-client-filter-chip]'));
       const emptyState = panel.querySelector('[data-client-filter-empty]');
+      let selectedStatus = 'all';
+
+      const accountCounts = {
+        all: rows.length,
+        active: 0,
+        online: 0,
+        expired: 0,
+        blocked: 0
+      };
+      rows.forEach((row) => {
+        if (row.dataset.clientFilterStatus === 'active') accountCounts.active += 1;
+        if (row.dataset.clientFilterOnline === '1') accountCounts.online += 1;
+        if (row.dataset.clientFilterStatus === 'locked_expired') accountCounts.expired += 1;
+        if (['locked_manual', 'locked_reseller'].includes(row.dataset.clientFilterStatus)) accountCounts.blocked += 1;
+      });
+      chips.forEach((chip) => {
+        const chipCount = chip.querySelector('[data-client-filter-chip-count]');
+        if (chipCount) chipCount.textContent = String(accountCounts[chip.dataset.clientFilterChip] || 0);
+      });
 
       const applyFilters = () => {
         const query = search ? search.value.trim().toLocaleLowerCase(document.documentElement.lang) : '';
-        const status = statusFilter ? statusFilter.value : '';
         const type = typeFilter ? typeFilter.value : '';
         let visible = 0;
 
         rows.forEach((row) => {
+          const rowStatus = row.dataset.clientFilterStatus;
+          const matchesStatus = selectedStatus === 'all'
+            || (selectedStatus === 'active' && rowStatus === 'active')
+            || (selectedStatus === 'online' && row.dataset.clientFilterOnline === '1')
+            || (selectedStatus === 'expired' && rowStatus === 'locked_expired')
+            || (selectedStatus === 'blocked' && ['locked_manual', 'locked_reseller'].includes(rowStatus));
           const matches = row.dataset.clientFilterIdentifier.toLocaleLowerCase(document.documentElement.lang).includes(query)
-            && (!status || row.dataset.clientFilterStatus === status)
+            && matchesStatus
             && (!type || row.dataset.clientFilterType === type);
           row.hidden = !matches;
           (relatedRows.get(row.dataset.clientFilterRow) || []).forEach((related) => {
@@ -242,9 +266,52 @@
       };
 
       if (search) search.addEventListener('input', applyFilters);
-      if (statusFilter) statusFilter.addEventListener('change', applyFilters);
       if (typeFilter) typeFilter.addEventListener('change', applyFilters);
+      chips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          selectedStatus = chip.dataset.clientFilterChip;
+          chips.forEach((item) => {
+            const selected = item === chip;
+            item.classList.toggle('is-selected', selected);
+            item.setAttribute('aria-pressed', String(selected));
+          });
+          applyFilters();
+        });
+      });
       applyFilters();
+    });
+  }
+
+  function attachGeneratedUsageLink() {
+    const root = document.querySelector('[data-generated-usage-link]');
+    if (!root) return;
+    const token = root.dataset.token;
+    const input = root.querySelector('[data-generated-usage-url]');
+    const button = root.querySelector('[data-copy-generated-usage-link]');
+    if (!/^[a-f0-9]{64}$/.test(token || '') || !input || !button) {
+      console.error('Generated usage link is missing a valid token or control.');
+      return;
+    }
+
+    const link = `${window.location.origin}/c/#${token}`;
+    input.value = link;
+    button.addEventListener('click', () => {
+      const fallbackCopy = () => {
+        input.focus();
+        input.select();
+        if (!document.execCommand('copy')) throw new Error('Clipboard copy was rejected.');
+      };
+      const copyOperation = navigator.clipboard && window.isSecureContext
+        ? navigator.clipboard.writeText(link)
+        : Promise.resolve().then(fallbackCopy);
+      copyOperation.then(() => {
+        showCopyToast(button.textContent.trim());
+      }).catch((error) => {
+        console.error('Could not copy generated usage link:', error);
+        input.focus();
+        input.select();
+        showCopyToast(button.dataset.copyErrorLabel || 'Could not copy link.');
+      });
     });
   }
 
@@ -395,6 +462,7 @@
     attachCopyButtons();
     attachLiveSystemUpdates();
     attachClientFilters();
+    attachGeneratedUsageLink();
     attachLiveUsageUpdates();
   }
 

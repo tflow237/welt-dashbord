@@ -6,6 +6,8 @@ const mobileProfileStore = require('../lib/mobileProfileStore');
 const storageKey = crypto.randomBytes(32).toString('base64');
 const profile = {
   appVersion: 22,
+  Engine: 'ssh',
+  CoreConfig: '',
   ConfigValidityDate: 0,
   ConnectionMode: 'MODO_HTTP',
   isHTTPDirect: false,
@@ -27,6 +29,23 @@ const profile = {
   LockEditLogin: true,
   ConfigAuthData: ''
 };
+
+function encryptLegacyTemplate(template) {
+  const key = Buffer.from(storageKey, 'base64');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from('TFLOW-MOBILE-PROFILE-V1', 'utf8'));
+  const ciphertext = Buffer.concat([
+    cipher.update(Buffer.from(JSON.stringify(template), 'utf8')),
+    cipher.final()
+  ]);
+  return JSON.stringify({
+    version: 1,
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    ciphertext: ciphertext.toString('base64')
+  });
+}
 
 test('mobile profile template is encrypted at rest and decrypts with its key', () => {
   const encrypted = mobileProfileStore.encryptTemplate(profile, storageKey);
@@ -56,10 +75,62 @@ test('mobile profile form builds the complete app template without shared creden
   assert.equal(template.ServerSNI, 'sni.example.test');
   assert.equal(template.isPayloadAfterTLS, true);
   assert.equal(template.ConfigAuthData, '');
+  assert.equal(template.Engine, 'ssh');
+});
+
+test('mobile profile form accepts a valid Xray or V2Ray configuration without an SSH host', () => {
+  const template = mobileProfileStore.createTemplateFromForm({
+    Engine: 'v2ray',
+    CoreConfig: '{"outbounds":[{"protocol":"vless","settings":{"vnext":[{"address":"example.test","port":443,"users":[{"id":"__ID__"}]}]}}]}'
+  });
+  assert.equal(template.Engine, 'v2ray');
+  assert.equal(template.ServerSSH, '');
+  assert.equal(JSON.parse(template.CoreConfig).outbounds[0].protocol, 'vless');
+});
+
+test('mobile VLESS profile uses the UUID of its linked XUI client', () => {
+  const config = JSON.stringify({
+    outbounds: [{
+      protocol: 'vless',
+      settings: { vnext: [{ users: [{ id: '__ID__' }, { id: 'existing-id' }] }] }
+    }]
+  });
+  const bound = JSON.parse(mobileProfileStore.bindXuiClientUuid(
+    config,
+    '72e392eb-c454-4b14-bb53-bdba943d94f7'
+  ));
+  assert.deepEqual(bound.outbounds[0].settings.vnext[0].users.map((user) => user.id), [
+    '72e392eb-c454-4b14-bb53-bdba943d94f7',
+    '72e392eb-c454-4b14-bb53-bdba943d94f7'
+  ]);
+});
+
+test('mobile core profiles require a VLESS user ID and a valid XUI UUID', () => {
+  assert.throws(() => mobileProfileStore.createTemplateFromForm({
+    Engine: 'xray',
+    CoreConfig: '{"outbounds":[{"protocol":"freedom","settings":{}}]}'
+  }), /utilisateur VLESS/);
+  assert.throws(() => mobileProfileStore.bindXuiClientUuid(
+    '{"outbounds":[{"protocol":"vless","settings":{"vnext":[{"users":[{"id":"x"}]}]}}]}',
+    'not-a-uuid'
+  ), /UUID client valide/);
 });
 
 test('mobile profile form rejects an empty SSH server', () => {
   assert.throws(() => mobileProfileStore.createTemplateFromForm({}), /ServerSSH ne peut pas être vide/);
+});
+
+test('legacy SSH templates default the engine and core config, while invalid core JSON is rejected', () => {
+  const legacy = { ...profile };
+  delete legacy.Engine;
+  delete legacy.CoreConfig;
+  const migrated = mobileProfileStore.decryptTemplate(encryptLegacyTemplate(legacy), storageKey);
+  assert.equal(migrated.Engine, 'ssh');
+  assert.equal(migrated.CoreConfig, '');
+  assert.throws(() => mobileProfileStore.createTemplateFromForm({
+    Engine: 'xray',
+    CoreConfig: '{invalid'
+  }), /CoreConfig doit être un JSON valide/);
 });
 
 test('mobile profile tampering and missing storage keys fail explicitly', () => {

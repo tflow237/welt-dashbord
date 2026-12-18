@@ -8,6 +8,7 @@ const connectionInfo = require('../lib/connectionInfo');
 const config = require('../config');
 const system = require('../lib/system');
 const mobileProfileStore = require('../lib/mobileProfileStore');
+const xuiAccounts = require('../lib/xuiAccounts');
 const { requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
@@ -17,7 +18,17 @@ function actorFrom(req) {
   return { type: 'admin', name: req.session.username };
 }
 
-router.get('/live-usage', (req, res) => {
+router.get('/live-usage', async (req, res) => {
+  if (xuiAccounts.countManagedClients() > 0 && !xuiAccounts.isConfigured()) {
+    return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
+  }
+  if (xuiAccounts.isConfigured()) {
+    try {
+      await xuiAccounts.refreshUsage();
+    } catch (error) {
+      return res.status(503).json({ error: error.message });
+    }
+  }
   const resellers = db.prepare('SELECT * FROM resellers ORDER BY created_at DESC').all();
   const liveResellers = resellers.map((reseller) => ({
     id: reseller.id,
@@ -33,7 +44,17 @@ router.get('/live-usage', (req, res) => {
   });
 });
 
-router.get('/resellers/:id/live-usage', (req, res) => {
+router.get('/resellers/:id/live-usage', async (req, res) => {
+  if (xuiAccounts.countManagedClients() > 0 && !xuiAccounts.isConfigured()) {
+    return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
+  }
+  if (xuiAccounts.isConfigured()) {
+    try {
+      await xuiAccounts.refreshUsage();
+    } catch (error) {
+      return res.status(503).json({ error: error.message });
+    }
+  }
   const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
   if (!reseller) return res.status(404).json({ error: 'Reseller introuvable.' });
   res.set('Cache-Control', 'no-store');
@@ -170,7 +191,7 @@ router.post('/resellers/:id/edit', (req, res) => {
   }
 });
 
-router.post('/resellers/:id/toggle-lock', (req, res) => {
+router.post('/resellers/:id/toggle-lock', async (req, res) => {
   const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
   if (!reseller) return res.redirect('/admin?error=' + encodeURIComponent('Reseller introuvable.'));
   const newStatus = reseller.status === 'active' ? 'locked_manual' : 'active';
@@ -185,10 +206,20 @@ router.post('/resellers/:id/toggle-lock', (req, res) => {
       else if (c.status !== 'locked_manual') clientsLib.unlockClient(c.id, actorFrom(req));
     } catch { /* keep going even if one account fails */ }
   }
+  const xuiCount = db.prepare('SELECT COUNT(*) AS count FROM xui_clients WHERE reseller_id = ? AND deleted = 0')
+    .get(reseller.id).count;
+  if (xuiCount > 0) {
+    try {
+      await xuiAccounts.syncResellerStatus(reseller.id, newStatus, actorFrom(req));
+    } catch (error) {
+      return res.redirect(`/admin/resellers/${reseller.id}?error=` +
+        encodeURIComponent(`Statut enregistré, mais synchronisation XUI incomplète : ${error.message}`));
+    }
+  }
   res.redirect(`/admin/resellers/${reseller.id}?success=` + encodeURIComponent('Statut du reseller mis à jour.'));
 });
 
-router.post('/resellers/:id/delete', (req, res) => {
+router.post('/resellers/:id/delete', async (req, res) => {
   const id = req.params.id;
   try {
     const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(id);
@@ -197,6 +228,9 @@ router.post('/resellers/:id/delete', (req, res) => {
     for (const c of activeClients) {
       clientsLib.deleteClient(c.id, actorFrom(req));
     }
+    const xuiCount = db.prepare('SELECT COUNT(*) AS count FROM xui_clients WHERE reseller_id = ?')
+      .get(id).count;
+    if (xuiCount > 0) await xuiAccounts.deleteAllForReseller(id);
     db.prepare('DELETE FROM resellers WHERE id = ?').run(id);
     audit.log('admin', req.session.username, 'reseller_delete', `Suppression du reseller "${reseller ? reseller.username : id}" et de tous ses comptes`, null);
     res.redirect('/admin?success=' + encodeURIComponent('Reseller et ses comptes supprimés.'));

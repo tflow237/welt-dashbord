@@ -2,6 +2,7 @@ const config = require('../config');
 const mobileAccount = require('./mobileAccount');
 const mobileCrypto = require('./mobileCrypto');
 const mobileIdentity = require('./mobileIdentity');
+const mobileRequestCrypto = require('./mobileRequestCrypto');
 const { WebSocket } = require('ws');
 
 const AUTH_TIMEOUT_MS = 10000;
@@ -25,13 +26,25 @@ function attachLiveClient(socket) {
 
   async function sendSnapshot() {
     if (!installationId || socket.readyState !== WebSocket.OPEN) return;
-    const client = mobileAccount.findLinkedClient(installationId);
-    if (!client || client.type !== 'ssh') {
+    let client;
+    try {
+      client = mobileAccount.findLinkedClient(installationId);
+    } catch (error) {
+      console.error(
+        'Échec de résolution du compte mobile temps réel :',
+        error instanceof Error ? error.message : String(error)
+      );
+      stop();
+      closeWithError(socket, 1011, 'Unable to resolve mobile account');
+      return;
+    }
+    if (!client) {
       stop();
       closeWithError(socket, 1008, 'Mobile account not linked');
       return;
     }
-    if (!config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY || !client.mobile_public_key) {
+    if (!config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY
+      || !config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY || !client.mobile_public_key) {
       closeWithError(socket, 1011, 'Mobile service unavailable');
       stop();
       return;
@@ -62,7 +75,11 @@ function attachLiveClient(socket) {
     clearTimeout(authTimeout);
     let request;
     try {
-      request = JSON.parse(message.toString('utf8'));
+      request = mobileRequestCrypto.decryptRequest(
+        JSON.parse(message.toString('utf8')),
+        config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY,
+        'live'
+      );
     } catch {
       closeWithError(socket, 1008, 'Invalid authentication message');
       return;
@@ -73,8 +90,18 @@ function attachLiveClient(socket) {
       closeWithError(socket, 1008, 'Invalid installation ID');
       return;
     }
-    const client = mobileAccount.findLinkedClient(installationId);
-    if (!client || client.type !== 'ssh' || !client.mobile_public_key) {
+    let client;
+    try {
+      client = mobileAccount.findLinkedClient(installationId);
+    } catch (error) {
+      console.error(
+        'Échec de résolution du compte mobile temps réel :',
+        error instanceof Error ? error.message : String(error)
+      );
+      closeWithError(socket, 1011, 'Unable to resolve mobile account');
+      return;
+    }
+    if (!client || !client.mobile_public_key) {
       closeWithError(socket, 1008, 'Mobile account not linked');
       return;
     }

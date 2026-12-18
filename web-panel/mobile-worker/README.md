@@ -1,9 +1,19 @@
 # TFLOW mobile gateway
 
 This Worker is an opaque gateway between the Android app and the TFLOW panel.
-The profile response must be encrypted by the VPS for the app installation; the
-Worker only forwards that envelope. The live endpoint forwards WebSocket frames
-without inspecting or logging them.
+The app encrypts profile and live-authentication requests to an RSA public key
+embedded in the app; only the VPS holds the matching private key. The profile
+response is separately encrypted by the VPS for the app installation and
+signed by the VPS. The Worker only validates the outer envelope shape and
+forwards ciphertext; it cannot read or modify the request or profile contents.
+Live quota frames are also encrypted and signed by the VPS.
+
+The encrypted profile may contain `Engine: "xray"` or `Engine: "v2ray"` and a
+`CoreConfig` JSON string. The Worker does not parse or change engine settings;
+the VPS encrypts the complete profile for the linked app installation, then the
+app validates it and starts its bundled Xray Core runtime. SSH profiles remain
+supported. A Worker deployment updates configuration delivery only; updating the
+Xray runtime itself requires building and installing a new Android APK.
 
 ## Required panel API
 
@@ -37,15 +47,18 @@ URL only after the VPS API and its signing/encryption keys have been set up.
 
 ## VPS and Android keys
 
-Generate these values on the VPS and keep the private signing key in a root-only file:
+Generate these values on the VPS and keep both private keys in root-only files:
 
 ```sh
 install -d -m 700 /root/tflow-mobile-keys
 openssl rand -hex 32
 openssl rand -base64 32
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out /root/tflow-mobile-keys/signing-private.pem
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /root/tflow-mobile-keys/request-decryption-private.pem
 chmod 600 /root/tflow-mobile-keys/signing-private.pem
+chmod 600 /root/tflow-mobile-keys/request-decryption-private.pem
 openssl pkey -in /root/tflow-mobile-keys/signing-private.pem -pubout -outform DER | base64 -w0
+openssl pkey -in /root/tflow-mobile-keys/request-decryption-private.pem -pubout -outform DER | base64 -w0
 ```
 
 Use the first random value as both VPS `MOBILE_WORKER_SECRET` and Worker
@@ -53,8 +66,12 @@ Use the first random value as both VPS `MOBILE_WORKER_SECRET` and Worker
 Set VPS `MOBILE_RESPONSE_SIGNING_PRIVATE_KEY_FILE` to
 `/root/tflow-mobile-keys/signing-private.pem`. Do not put the multiline PEM in
 `MOBILE_RESPONSE_SIGNING_PRIVATE_KEY` when using systemd's `EnvironmentFile`;
-its parser can alter escaped newlines. The final command prints the public key
-for the Android build; never place the private key in the app or Git.
+its parser can alter escaped newlines. The signing-key command prints the
+public key for the Android build; never place the private key in the app or Git.
+Set VPS `MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY_FILE` to
+`/root/tflow-mobile-keys/request-decryption-private.pem`. The final command
+prints its public key for the Android build; the private key must never be
+uploaded to Cloudflare, added to the app, or committed to Git.
 
 After deploying the Worker, build the Android app from PowerShell with the
 Worker's HTTPS origin and the printed public key:
@@ -62,10 +79,31 @@ Worker's HTTPS origin and the printed public key:
 ```powershell
 $env:TFLOW_MOBILE_WORKER_URL = 'https://<worker-name>.<account>.workers.dev'
 $env:TFLOW_MOBILE_SIGNING_PUBLIC_KEY = '<base64-encoded-public-key>'
+$env:TFLOW_MOBILE_REQUEST_ENCRYPTION_PUBLIC_KEY = '<base64-encoded-request-public-key>'
 .\gradlew.bat :app:assembleDebug
 ```
 
-Restart the VPS panel after setting its three mobile environment variables,
-then save the default profile in the admin panel and link the app's installation
-ID to the SSH client account. Do not use `127.0.0.1` as `ServerSSH` unless the
-SSH service is intentionally running on the phone itself.
+Requests to `/v1/profile` and `/v1/live` must use the encrypted request
+envelope. Plaintext profile requests are rejected by the Worker. Rebuild and
+distribute the app with the request public key before enforcing this Worker/VPS
+update for existing users. Rotating the request key also requires rebuilding
+the app with its replacement public key.
+
+For a VPS where 3x-ui already owns port 2053 and HAProxy owns 80/443, a common
+layout is to run the panel directly with TLS on a free port such as 8443, use a
+Cloudflare DNS-01 certificate challenge, and set
+`PANEL_API_ORIGIN=https://panel.example.com:8443`. Keep the 3x-ui API upstream on
+`http://127.0.0.1:2053/<base-path>` and expose only the selected HTTPS listener.
+See the web-panel README for the full port coexistence procedure.
+
+Restart the VPS panel after setting its mobile environment variables, including
+the request-decryption key file.
+In **Admin → Mobile profile**, select SSH, Xray, or V2Ray and save the matching
+profile. For Xray/V2Ray, paste a complete client JSON configuration containing
+at least one VLESS user; the configured VLESS IDs are replaced on the VPS with
+the UUID of the TFLOW-managed 3x-ui client linked to that app installation.
+The app receives that XUI client's status and quota. For SSH profiles, link the
+installation ID to an SSH client instead. No SSH server or credentials are
+needed for Xray/V2Ray profiles. Legacy profiles default to SSH. Do not use
+`127.0.0.1` as `ServerSSH` unless the SSH service is intentionally running on
+the phone itself.

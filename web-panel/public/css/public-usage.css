@@ -1,0 +1,185 @@
+:root {
+  color-scheme: light;
+  --page: #f3f5fa;
+  --card: #ffffff;
+  --ink: #12203a;
+  --muted: #74819a;
+  --line: #dce3ef;
+  --accent: #12a9b8;
+  --accent-blue: #5368f5;
+  --track: #e4e9f2;
+  --shadow: 0 8px 26px rgba(31, 48, 80, 0.08);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  padding: 24px 14px;
+  background: var(--page);
+  color: var(--ink);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+button { font: inherit; }
+
+.usage-page {
+  width: min(100%, 430px);
+  margin: 0 auto;
+}
+
+.usage-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: 4px 0 24px;
+  color: #18243b;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.brand-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-blue));
+  color: #fff;
+  font-size: 17px;
+}
+
+h1 {
+  margin: 0;
+  text-align: center;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+}
+
+.usage-subtitle {
+  margin: 7px 0 18px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 12px;
+}
+
+.usage-card {
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+[data-usage-status] {
+  display: flex;
+  min-height: 66px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 13px;
+}
+
+[data-usage-status].is-error { color: #b42332; }
+[data-usage-status][hidden] { display: none; }
+
+.status-spinner {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .status-spinner { animation: none; }
+}
+
+.usage-content[hidden] { display: none; }
+.usage-content { display: grid; gap: 11px; }
+
+.account-card { padding: 18px 16px 15px; }
+.account-name { display: grid; gap: 4px; }
+.field-label { color: var(--muted); font-size: 11px; }
+.account-name strong { font-size: 19px; overflow-wrap: anywhere; }
+
+.quota-ring {
+  --usage-progress: 0%;
+  display: grid;
+  width: 154px;
+  aspect-ratio: 1;
+  place-items: center;
+  margin: 19px auto 16px;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) 0 var(--usage-progress), var(--track) var(--usage-progress) 100%);
+}
+
+.quota-ring-center {
+  display: grid;
+  width: 86%;
+  aspect-ratio: 1;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  border-radius: 50%;
+  background: var(--card);
+  text-align: center;
+}
+
+.quota-ring-center strong { font-size: 20px; }
+.quota-ring-center span { color: var(--muted); font-size: 11px; }
+
+.usage-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.usage-line strong { color: var(--ink); text-align: right; }
+.quota-track { height: 6px; overflow: hidden; margin-top: 9px; border-radius: 99px; background: var(--track); }
+.quota-track span { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-blue)); transition: width 0.3s ease; }
+
+.expiry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 16px;
+}
+
+.expiry-card strong { text-align: right; font-size: 13px; }
+
+.usage-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 9px; }
+.button {
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.button:focus-visible { outline: 3px solid rgba(83, 104, 245, 0.35); outline-offset: 2px; }
+.button:disabled { cursor: wait; opacity: 0.65; }
+.button-secondary { background: var(--card); color: var(--ink); }
+.button-primary { border-color: transparent; background: linear-gradient(100deg, var(--accent), var(--accent-blue)); color: #fff; }
+.alert-status { min-height: 1em; margin: 0; color: var(--muted); text-align: center; font-size: 11px; }
+.updated-at { margin: 1px 0 2px; color: var(--muted); text-align: center; font-size: 10px; }
+footer { margin: 22px 0 4px; color: var(--muted); text-align: center; font-size: 11px; }
+
+@media (max-width: 360px) {
+  body { padding: 18px 10px; }
+  .usage-actions { grid-template-columns: 1fr; }
+  .account-card { padding: 15px 13px 13px; }
+}

@@ -1,0 +1,138 @@
+<%- include('../partials/head', { title: t('xui.admin.title') + ' — TFLOW' }) %>
+<script src="/js/xui.js" defer></script>
+<div class="shell">
+  <%- include('../partials/sidebar', { role: 'admin' }) %>
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <h1 class="page-title"><%= t('xui.admin.title') %></h1>
+        <p class="page-sub"><%= t('xui.admin.subtitle') %></p>
+      </div>
+    </div>
+
+    <% if (error) { %><div class="alert error"><%= error %></div><% } %>
+    <% if (success) { %><div class="alert success"><%= success %></div><% } %>
+    <% if (syncWarning) { %>
+      <div class="alert"><b><%= t('xui.admin.sync_warning') %></b><div><%= syncWarning %></div></div>
+    <% } %>
+    <% if (connectionError) { %>
+      <div class="alert error">
+        <b><%= t('xui.admin.configure') %></b>
+        <div><%= connectionError %></div>
+        <div class="quota-text"><%= t('xui.admin.configure_hint') %></div>
+      </div>
+    <% } %>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-label"><%= t('xui.admin.inbounds') %></div>
+        <div class="stat-value"><%= inbounds.length %></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><%= t('xui.admin.clients') %></div>
+        <div class="stat-value"><%= managedClientCount %></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><%= t('xui.admin.traffic') %></div>
+        <div class="stat-value"><%= fmtData(inbounds.reduce((total, inbound) => total + inbound.trafficGb, 0)) %></div>
+      </div>
+    </div>
+
+    <% if (!connectionError) { %>
+    <div class="panel">
+      <div class="panel-head"><h2><%= t('xui.admin.create_inbound') %></h2></div>
+      <p class="muted"><%= t('xui.admin.json_hint') %></p>
+      <form method="POST" action="/admin/xui/inbounds" data-xui-config-form
+            data-valid-message="<%= t('xui.admin.json_valid') %>"
+            data-invalid-message="<%= t('xui.admin.json_invalid') %>">
+        <label><%= t('xui.admin.inbound_json') %></label>
+        <textarea name="inbound_json" rows="12" required spellcheck="false" data-xui-config>{
+  "remark": "VLESS 8443",
+  "enable": true,
+  "port": 8443,
+  "protocol": "vless",
+  "settings": {
+    "clients": [],
+    "decryption": "none"
+  },
+  "streamSettings": {
+    "network": "tcp",
+    "security": "none"
+  },
+  "sniffing": {
+    "enabled": false,
+    "destOverride": []
+  },
+  "tag": "in-8443"
+}</textarea>
+        <p class="xui-config-status" data-xui-config-status aria-live="polite"></p>
+        <button class="btn small subtle" type="button" data-xui-format><%= t('xui.admin.format_json') %></button>
+        <button class="btn" type="submit"><%= t('xui.admin.create_inbound') %></button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2><%= t('xui.admin.inbounds') %></h2></div>
+      <% if (!inbounds.length) { %>
+        <div class="empty-state"><%= t('xui.admin.no_inbounds') %></div>
+      <% } else { %>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Nom</th><th>Protocole</th><th>Port</th><th>État</th><th><%= t('xui.admin.managed_clients') %></th><th>Trafic</th><th></th></tr>
+            </thead>
+            <tbody>
+              <% inbounds.forEach((inbound) => { %>
+                <tr>
+                  <td class="mono"><%= inbound.id %></td>
+                  <td><b><%= inbound.remark || inbound.tag || '—' %></b></td>
+                  <td><%= inbound.protocol %></td>
+                  <td class="mono"><%= inbound.port %></td>
+                  <td><span class="pill <%= inbound.enable ? 'active' : 'locked_manual' %>"><%= inbound.enable ? 'Actif' : 'Désactivé' %></span></td>
+                  <td class="mono"><%= inbound.managedClientsCount %></td>
+                  <td class="mono"><%= fmtData(inbound.trafficGb) %></td>
+                  <td class="xui-actions">
+                    <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/toggle">
+                      <input type="hidden" name="enabled" value="<%= inbound.enable ? 'false' : 'true' %>">
+                      <button class="btn small subtle" type="submit"><%= inbound.enable ? t('xui.admin.disable') : t('xui.admin.enable') %></button>
+                    </form>
+                    <button class="btn small subtle" type="button" onclick="toggleRow('xui-edit-<%= inbound.id %>')"><%= t('xui.admin.edit') %></button>
+                  </td>
+                </tr>
+                <tr id="xui-edit-<%= inbound.id %>" class="hidden-edit">
+                  <td colspan="8" class="detail-row-cell">
+                    <details>
+                      <summary><%= t('xui.admin.edit') %> — <%= inbound.remark || inbound.tag || inbound.id %></summary>
+                      <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/edit" data-xui-config-form
+                            data-valid-message="<%= t('xui.admin.json_valid') %>"
+                            data-invalid-message="<%= t('xui.admin.json_invalid') %>">
+                        <label><%= t('xui.admin.inbound_json') %></label>
+                        <textarea name="inbound_json" rows="16" required spellcheck="false" data-xui-config><%= inbound.configJson %></textarea>
+                        <p class="xui-config-status" data-xui-config-status aria-live="polite"></p>
+                        <button class="btn small subtle" type="button" data-xui-format><%= t('xui.admin.format_json') %></button>
+                        <button class="btn small" type="submit"><%= t('common.save') %></button>
+                      </form>
+                    </details>
+                    <div class="server-stat-hint"><%= t('xui.admin.json_hint') %></div>
+                    <div style="margin-top:12px;">
+                      <% if (inbound.managedClientsCount > 0) { %>
+                        <span class="muted"><%= inbound.managedClientsCount %> compte(s) revendeur utilisent cet inbound; supprime-les avant l’inbound.</span>
+                      <% } else { %>
+                        <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/delete" onsubmit="return confirm('<%= t('xui.admin.delete_confirm') %>');">
+                          <button class="btn small danger" type="submit"><%= t('xui.admin.delete') %></button>
+                        </form>
+                      <% } %>
+                    </div>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+    <% } %>
+  </div>
+</div>
+</body>
+</html>
