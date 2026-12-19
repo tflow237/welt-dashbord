@@ -100,6 +100,7 @@ const DICT = {
   'xui.reseller.expiry': { fr: 'Expiration (vide = jamais)', en: 'Expiry (blank = never)' },
   'xui.reseller.clients': { fr: 'Mes comptes VLESS', en: 'My VLESS accounts' },
   'xui.reseller.links': { fr: 'Liens / QR', en: 'Links / QR' },
+  'xui.reseller.type': { fr: 'VLESS', en: 'VLESS' },
   'xui.reseller.no_clients': { fr: 'Aucun compte VLESS créé.', en: 'No VLESS accounts created.' },
   'xui.reseller.no_access': { fr: 'La gestion XUI n’est pas activée pour ton compte. Contacte l’administrateur.', en: 'XUI management is not enabled for your account. Contact the administrator.' },
   'xui.reseller.no_inbounds': { fr: 'Aucun inbound VLESS actif n’est disponible. Contacte l’administrateur.', en: 'No active VLESS inbound is available. Contact the administrator.' },
@@ -209,7 +210,7 @@ const DICT = {
   'detail.btn.reset_quota': { fr: 'Réinitialiser à 0', en: 'Reset to 0' },
   'detail.reset_quota_confirm': { fr: 'Remettre à zéro le quota consommé TOTAL affiché pour ce reseller (comme un compteur journalier) ? Les clients actifs et leur propre consommation ne sont pas affectés — seul l\'affichage du total du reseller repart de 0.', en: 'Reset this reseller\'s displayed TOTAL consumed quota to zero (like a trip counter)? Active clients and their own usage are not affected — only the reseller\'s displayed total goes back to 0.' },
 
-  'clients.title': { fr: 'Comptes clients (SSH & ZiVPN)', en: 'Client accounts (SSH & ZiVPN)' },
+  'clients.title': { fr: 'Comptes clients (SSH, ZiVPN & VLESS)', en: 'Client accounts (SSH, ZiVPN & VLESS)' },
   'clients.empty': { fr: 'Aucun client actif — créez-en un ci-dessous.', en: 'No active clients — create one below.' },
   'clients.th.identifier': { fr: 'Identifiant', en: 'Identifier' },
   'clients.mobile_linked': { fr: 'Application liée', en: 'App linked' },

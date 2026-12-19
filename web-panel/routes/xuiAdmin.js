@@ -1,4 +1,6 @@
 const express = require('express');
+const QRCode = require('qrcode');
+const db = require('../db/database');
 const audit = require('../lib/audit');
 const xuiAccounts = require('../lib/xuiAccounts');
 const { parseInboundJson, preserveExistingClients, stripInboundStats } = require('../lib/xuiInboundConfig');
@@ -6,6 +8,16 @@ const { requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
 router.use(requireAdmin);
+
+function getManagedAccount(clientId) {
+  const id = Number(clientId);
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('Identifiant de compte XUI invalide.');
+  const account = db.prepare(
+    'SELECT id, reseller_id, email FROM xui_clients WHERE id = ? AND deleted = 0'
+  ).get(id);
+  if (!account) throw new Error('Compte XUI introuvable.');
+  return account;
+}
 
 router.get('/', async (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -76,6 +88,83 @@ router.post('/import-resellers', async (req, res) => {
     res.redirect('/admin/xui/import-preview?success=' + encodeURIComponent(message));
   } catch (error) {
     res.redirect('/admin/xui/import-preview?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/edit', async (req, res) => {
+  let account;
+  try {
+    account = getManagedAccount(req.params.clientId);
+    await xuiAccounts.editClient(account.id, account.reseller_id, req.body, {
+      type: 'admin',
+      name: req.session.username
+    });
+    res.redirect(`/admin/resellers/${account.reseller_id}?success=` + encodeURIComponent('Compte VLESS mis à jour.'));
+  } catch (error) {
+    const destination = account ? `/admin/resellers/${account.reseller_id}` : '/admin';
+    res.redirect(destination + '?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/toggle', async (req, res) => {
+  let account;
+  try {
+    account = getManagedAccount(req.params.clientId);
+    if (!['true', 'false'].includes(req.body.enabled)) throw new Error('Action de compte invalide.');
+    await xuiAccounts.setClientEnabled(
+      account.id,
+      account.reseller_id,
+      req.body.enabled === 'true',
+      { type: 'admin', name: req.session.username }
+    );
+    res.redirect(`/admin/resellers/${account.reseller_id}?success=` + encodeURIComponent('Statut du compte VLESS mis à jour.'));
+  } catch (error) {
+    const destination = account ? `/admin/resellers/${account.reseller_id}` : '/admin';
+    res.redirect(destination + '?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/delete', async (req, res) => {
+  let account;
+  try {
+    account = getManagedAccount(req.params.clientId);
+    await xuiAccounts.deleteClient(account.id, account.reseller_id, {
+      type: 'admin',
+      name: req.session.username
+    });
+    res.redirect(`/admin/resellers/${account.reseller_id}?success=` + encodeURIComponent('Compte VLESS supprimé.'));
+  } catch (error) {
+    const destination = account ? `/admin/resellers/${account.reseller_id}` : '/admin';
+    res.redirect(destination + '?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.get('/clients/:clientId/links', async (req, res) => {
+  let account;
+  try {
+    account = getManagedAccount(req.params.clientId);
+    const result = await xuiAccounts.getClientLinks(account.id, account.reseller_id);
+    const links = await Promise.all(result.links.map(async (url) => ({
+      url,
+      qrDataUrl: await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 180 })
+    })));
+    res.set('Cache-Control', 'no-store');
+    res.render('reseller/xui_links', {
+      role: 'admin',
+      backUrl: `/admin/resellers/${account.reseller_id}`,
+      email: result.email,
+      links,
+      error: null
+    });
+  } catch (error) {
+    res.set('Cache-Control', 'no-store');
+    res.status(502).render('reseller/xui_links', {
+      role: 'admin',
+      backUrl: account ? `/admin/resellers/${account.reseller_id}` : '/admin',
+      email: account ? account.email : '',
+      links: [],
+      error: error.message
+    });
   }
 });
 

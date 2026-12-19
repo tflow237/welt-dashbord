@@ -7,6 +7,9 @@ test('live reseller usage sums active SSH bytes once and applies banked/reset to
     { id: 12, type: 'ssh', usageGb: 0.5, quota_gb: 2 },
     { id: 13, type: 'zivpn', usageGb: null, quota_gb: 1 }
   ];
+  const xuiRows = [
+    { id: 15, email: 'vless-client', quota_gb: null, usage_gb: 0, status: 'active' }
+  ];
   const dbPath = require.resolve('../db/database');
   const clientsPath = require.resolve('../lib/clients');
   const quotaPath = require.resolve('../lib/quota');
@@ -20,7 +23,7 @@ test('live reseller usage sums active SSH bytes once and applies banked/reset to
     loaded: true,
     exports: {
       prepare: (sql) => ({
-        all: (resellerId) => sql.includes('FROM xui_clients') ? [] : resellerId === 7 ? rows : []
+        all: (resellerId) => sql.includes('FROM xui_clients') ? xuiRows : resellerId === 7 ? rows : []
       })
     }
   };
@@ -61,6 +64,9 @@ test('live reseller usage sums active SSH bytes once and applies banked/reset to
     { id: 11, usageGb: 1.25, quotaGb: 5 },
     { id: 12, usageGb: 0.5, quotaGb: 2 },
     { id: 13, usageGb: null, quotaGb: 1 }
+  ]);
+  assert.deepEqual(snapshot.xuiClients, [
+    { id: 15, type: 'xui', email: 'vless-client', usageGb: 0, quotaGb: null, status: 'active' }
   ]);
 
   const unlimited = quota.getResellerLiveUsage({

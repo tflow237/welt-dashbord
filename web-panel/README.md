@@ -13,8 +13,8 @@ share the same files** (`/etc/novaxtunnel/users.db`, `/etc/zivpn/config.json`,
   live stats — online users vs. max allowed, quota consumed vs. quota
   authorized, and how many of that reseller's client accounts are locked or
   expired — and can do anything a reseller can do.
-- **Reseller**: creates/edits/deletes SSH or ZiVPN client accounts within
-  the limits set by the admin. Sees their own online users vs. max allowed,
+- **Reseller**: creates/edits/deletes SSH, ZiVPN, and authorized XUI/VLESS
+  client accounts within the limits set by the admin. Sees their own online users vs. max allowed,
   quota consumed vs. quota authorized, and how many of their client accounts
   are currently locked or expired.
 - **3x-ui tunnel management**: admins can inspect and manage XUI inbounds;
@@ -97,10 +97,11 @@ and TFLOW blocks deleting an inbound that is still assigned to managed reseller
 clients.
 
 To authorize a reseller, enable **VLESS accounts (3x-ui)** in that reseller's protocol
-permissions. The reseller's **My VLESS accounts** page lists active VLESS
-inbounds and creates accounts directly on the selected inbound. The reseller
-enters a client name; TFLOW generates the VLESS UUID automatically. The page
-also shows each managed client's quota and current usage. The admin-only
+permissions. VLESS accounts appear in the shared **Client accounts** list
+alongside SSH and ZiVPN, including quota, usage, status filters, and account
+actions. The **My VLESS accounts** page lists active VLESS inbounds and creates
+accounts directly on the selected inbound. The reseller enters a client name;
+TFLOW generates the VLESS UUID automatically. The admin-only
 tunnel page remains for managing inbound configuration. Each client is assigned
 to exactly one inbound, as required by 3x-ui v2.9.3's client API. Each account
 is tied to one reseller in TFLOW; other resellers cannot access it. Quotas are

@@ -177,6 +177,20 @@ router.post('/resellers', async (req, res) => {
 router.get('/resellers/:id', async (req, res) => {
   const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
   if (!reseller) return res.redirect('/admin?error=Reseller introuvable');
+  const hasXuiAccounts = xuiAccounts.listAccounts(reseller.id).length > 0;
+  let xuiSyncWarning = null;
+  if (hasXuiAccounts) {
+    if (!xuiAccounts.isConfigured()) {
+      xuiSyncWarning = xuiAccounts.getConfigurationError();
+    } else {
+      try {
+        await xuiAccounts.refreshUsage();
+      } catch (error) {
+        xuiSyncWarning = error.message;
+      }
+    }
+  }
+  const xuiAccountsForReseller = xuiAccounts.listAccounts(reseller.id);
   const stats = quota.getResellerStats(reseller);
   const clientsWithUsage = stats.clients.map((c) => ({
     ...c,
@@ -184,7 +198,14 @@ router.get('/resellers/:id', async (req, res) => {
     connectionInfo: connectionInfo.buildConnectionInfo(c),
     password: clientsLib.getClientPassword(c),
     onlineCount: c._online
-  }));
+  })).concat(xuiAccountsForReseller.map((account) => ({
+    ...account,
+    type: 'xui',
+    identifier: account.email,
+    usageGb: Number(account.usage_gb) || 0,
+    onlineCount: 0,
+    connectionInfo: []
+  })));
   const deletedClients = clientsLib.getDeletedClients(reseller.id);
   const activity = audit.recent(reseller.id, 10);
   let vlessInbounds = [];
@@ -202,6 +223,9 @@ router.get('/resellers/:id', async (req, res) => {
   res.render('admin/reseller_detail', {
     reseller, stats, clients: clientsWithUsage, deletedClients, activity, protocols: config.PROTOCOLS,
     mobileProfileTypes: config.MOBILE_PROFILE_TYPES,
+    xuiSyncWarning,
+    xuiMobileEngines: xuiAccounts.getAllowedMobileProfiles(reseller)
+      .filter((profile) => profile === 'xray' || profile === 'v2ray'),
     vlessInbounds, xuiInboundError,
     error: req.query.error, success: req.query.success
   });

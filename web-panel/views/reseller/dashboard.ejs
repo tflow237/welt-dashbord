@@ -17,6 +17,7 @@
 
     <% if (error) { %><div class="alert error"><%= error %></div><% } %>
     <% if (success) { %><div class="alert success"><%= success %></div><% } %>
+    <% if (xuiSyncWarning) { %><div class="alert"><b><%= t('xui.reseller.sync_warning') %></b><div><%= xuiSyncWarning %></div></div><% } %>
     <% if (generatedUsageLink) { %>
       <section class="usage-link-created"
                data-generated-usage-link
@@ -89,7 +90,9 @@
       clientBase: '/reseller/clients',
       clients,
       allowedProtocols,
-      xuiCreateUrl: '/reseller/xui'
+      xuiCreateUrl: '/reseller/xui',
+      xuiClientBase: '/reseller/xui/clients',
+      xuiMobileEngines
     }) %>
 
     <%- include('../partials/deleted_clients', { deletedClients }) %>

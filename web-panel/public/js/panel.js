@@ -232,7 +232,7 @@
         if (row.dataset.clientFilterStatus === 'active') accountCounts.active += 1;
         if (row.dataset.clientFilterOnline === '1') accountCounts.online += 1;
         if (row.dataset.clientFilterStatus === 'locked_expired') accountCounts.expired += 1;
-        if (['locked_manual', 'locked_reseller'].includes(row.dataset.clientFilterStatus)) accountCounts.blocked += 1;
+        if (['locked_manual', 'locked_reseller', 'missing_remote'].includes(row.dataset.clientFilterStatus)) accountCounts.blocked += 1;
       });
       chips.forEach((chip) => {
         const chipCount = chip.querySelector('[data-client-filter-chip-count]');
@@ -322,8 +322,8 @@
       rows.set(row.dataset.liveClientId, row);
     });
     clients.forEach((client) => {
-      const id = String(Number(client.id));
-      if (!/^\d+$/.test(id) || client.usageGb == null || !Number.isFinite(client.usageGb)) return;
+      const id = `${client.type === 'xui' ? 'xui-' : ''}${Number(client.id)}`;
+      if (!/^(?:xui-)?\d+$/.test(id) || client.usageGb == null || !Number.isFinite(client.usageGb)) return;
       const row = rows.get(id);
       if (!row) return;
 
@@ -401,7 +401,7 @@
       if (deleted && Number.isFinite(data.consumedByDeletedGb)) {
         deleted.textContent = formatDataSize(data.consumedByDeletedGb);
       }
-      updateLiveClientUsage(data.clients);
+      updateLiveClientUsage([...(data.clients || []), ...(data.xuiClients || [])]);
     }
 
     const status = root.querySelector('[data-live-updated]');

@@ -24,7 +24,10 @@ function actorFrom(req) {
 router.get('/live-usage', async (req, res) => {
   const reseller = loadSelf(req);
   if (!reseller) return res.status(404).json({ error: 'Reseller introuvable.' });
-  if (JSON.parse(reseller.protocols || '[]').includes('xui')) {
+  const xuiCount = db.prepare(
+    'SELECT COUNT(*) AS count FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
+  ).get(reseller.id).count;
+  if (xuiCount > 0) {
     if (!xuiAccounts.isConfigured()) {
       return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
     }
@@ -41,9 +44,23 @@ router.get('/live-usage', async (req, res) => {
   });
 });
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const reseller = loadSelf(req);
   if (!reseller) return res.redirect('/login');
+  const hasXuiAccounts = xuiAccounts.listAccounts(reseller.id).length > 0;
+  let xuiSyncWarning = null;
+  if (hasXuiAccounts) {
+    if (!xuiAccounts.isConfigured()) {
+      xuiSyncWarning = xuiAccounts.getConfigurationError();
+    } else {
+      try {
+        await xuiAccounts.refreshUsage();
+      } catch (error) {
+        xuiSyncWarning = error.message;
+      }
+    }
+  }
+  const xuiAccountsForReseller = xuiAccounts.listAccounts(reseller.id);
   const stats = quota.getResellerStats(reseller);
   const clients = stats.clients.map((c) => ({
     ...c,
@@ -51,7 +68,14 @@ router.get('/', (req, res) => {
     connectionInfo: connectionInfo.buildConnectionInfo(c),
     password: clientsLib.getClientPassword(c),
     onlineCount: c._online
-  }));
+  })).concat(xuiAccountsForReseller.map((account) => ({
+    ...account,
+    type: 'xui',
+    identifier: account.email,
+    usageGb: Number(account.usage_gb) || 0,
+    onlineCount: 0,
+    connectionInfo: []
+  })));
   const deletedClients = clientsLib.getDeletedClients(reseller.id);
   const activity = audit.recentByActor(reseller.id, 'reseller', 10);
   const allowedProtocols = config.PROTOCOLS.filter((p) => JSON.parse(reseller.protocols || '[]').includes(p.key));
@@ -60,6 +84,9 @@ router.get('/', (req, res) => {
 
   res.render('reseller/dashboard', {
     reseller, stats, clients, deletedClients, activity, allowedProtocols,
+    xuiSyncWarning,
+    xuiMobileEngines: xuiAccounts.getAllowedMobileProfiles(reseller)
+      .filter((profile) => profile === 'xray' || profile === 'v2ray'),
     generatedUsageLink,
     error: req.query.error, success: req.query.success
   });

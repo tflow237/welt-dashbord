@@ -54,7 +54,7 @@ function buildLiveUsageSnapshot(reseller, activeClients) {
   const xuiClientSnapshots = xuiClients.map((client) => {
     const usageGb = Number(client.usage_gb) || 0;
     consumedActiveGb += usageGb;
-    return { id: client.id, email: client.email, usageGb, quotaGb: client.quota_gb, status: client.status };
+    return { id: client.id, type: 'xui', email: client.email, usageGb, quotaGb: client.quota_gb, status: client.status };
   });
 
   return {
