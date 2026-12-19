@@ -39,18 +39,41 @@ share the same files** (`/etc/novaxtunnel/users.db`, `/etc/zivpn/config.json`,
 
 ## 3x-ui integration
 
-TFLOW connects to the local 3x-ui API on the same VPS. Create an
-**admin-scoped API token** in 3x-ui, then set these values in
-`web-panel/.env`:
+TFLOW connects to the local 3x-ui API on the same VPS. Prefer an
+**admin-scoped API token** when your 3x-ui version supports it:
 
 ```dotenv
 XUI_API_URL=http://127.0.0.1:2053/your-3x-ui-base-path
 XUI_API_TOKEN=your-admin-scoped-token
 ```
 
-Use the port and base path configured in 3x-ui. Keep the token in `.env`; it is
-used only by the TFLOW server and is never sent to the browser. The connector
-accepts loopback URLs only. Restart `novaxpanel` after changing the settings.
+If the local 3x-ui listener uses HTTPS with a certificate for a DNS name,
+keep the URL loopback-only and provide that certificate name separately:
+
+```dotenv
+XUI_API_URL=https://127.0.0.1:14764/your-3x-ui-base-path
+XUI_API_TLS_SERVER_NAME=panel.example.com
+```
+
+For versions without API tokens, TFLOW can instead log in and retain a
+server-side 3x-ui session:
+
+```dotenv
+XUI_API_URL=http://127.0.0.1:2053/your-3x-ui-base-path
+XUI_API_USERNAME=your-admin-user
+XUI_API_PASSWORD=your-admin-password
+```
+
+Use the local listener and the port/base path configured in 3x-ui.
+`XUI_API_URL` must use a loopback host; its path ends before `/panel/api`.
+For HTTPS, `XUI_API_TLS_SERVER_NAME` sets the TLS SNI and certificate
+verification name without changing the loopback destination or disabling
+certificate validation.
+With session authentication, use a dedicated admin account, keep credentials
+in the root-only `.env`, and note that interactive two-factor authentication is
+not supported. A token is preferred where available. Secrets are used only by
+the TFLOW server and are never sent to the browser. Restart `novaxpanel` after
+changing the settings.
 
 Admins use **Tunnels 3x-ui** to review traffic and inbounds and to create,
 update, or remove inbound configurations. The JSON editor supports 3x-ui's

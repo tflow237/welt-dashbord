@@ -8,6 +8,24 @@ test('XUI API only accepts loopback base URLs', () => {
   assert.throws(() => normalizeBaseUrl('http://user:pass@localhost:2053/'), /identifiants/);
 });
 
+test('XUI API permits a verified TLS certificate name for a loopback HTTPS connection', () => {
+  const api = createXuiApi({
+    baseUrl: 'https://127.0.0.1:14764/secret',
+    tlsServerName: 'welt.tflow237.site',
+    token: 'test-token',
+    fetchImpl: async () => new Response(JSON.stringify({ success: true, obj: [] }), { status: 200 })
+  });
+  assert.equal(api.isConfigured, true);
+
+  const invalid = createXuiApi({
+    baseUrl: 'https://127.0.0.1:14764/secret',
+    tlsServerName: 'invalid host',
+    token: 'test-token',
+    fetchImpl: async () => new Response()
+  });
+  assert.match(invalid.getConfigurationError().message, /TLS_SERVER_NAME/);
+});
+
 test('XUI API sends its bearer token server-side and unwraps the standard envelope', async () => {
   let captured;
   const api = createXuiApi({
@@ -25,6 +43,35 @@ test('XUI API sends its bearer token server-side and unwraps the standard envelo
   assert.deepEqual(await api.listInbounds(), [{ id: 7 }]);
   assert.equal(captured.url, 'http://127.0.0.1:2053/private-path/panel/api/inbounds/list');
   assert.equal(captured.options.headers.Authorization, 'Bearer test-token');
+});
+
+test('XUI API logs in with admin credentials and reuses the server-side session cookie', async () => {
+  const calls = [];
+  const api = createXuiApi({
+    baseUrl: 'http://127.0.0.1:2053/private-path',
+    username: 'admin',
+    password: 'secret',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      if (String(url).endsWith('/private-path/login')) {
+        assert.equal(options.method, 'POST');
+        assert.equal(options.headers['Content-Type'], 'application/x-www-form-urlencoded');
+        assert.equal(String(options.body), 'username=admin&password=secret');
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { 'Set-Cookie': '3x-ui=session-value; Path=/; HttpOnly' }
+        });
+      }
+      return new Response(JSON.stringify({ success: true, obj: [{ id: 8 }] }), { status: 200 });
+    }
+  });
+
+  assert.equal(api.isConfigured, true);
+  assert.deepEqual(await api.listInbounds(), [{ id: 8 }]);
+  assert.deepEqual(await api.listInbounds(), [{ id: 8 }]);
+  assert.equal(calls.filter((call) => call.url.endsWith('/private-path/login')).length, 1);
+  assert.equal(calls[1].options.headers.Cookie, '3x-ui=session-value');
+  assert.equal(calls[2].options.headers.Cookie, '3x-ui=session-value');
 });
 
 test('XUI API reports application-level failures explicitly', async () => {

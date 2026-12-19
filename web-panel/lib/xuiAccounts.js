@@ -9,7 +9,10 @@ const mobileIdentity = require('./mobileIdentity');
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const api = createXuiApi({
   baseUrl: config.XUI_API_URL,
-  token: config.XUI_API_TOKEN
+  token: config.XUI_API_TOKEN,
+  username: config.XUI_API_USERNAME,
+  password: config.XUI_API_PASSWORD,
+  tlsServerName: config.XUI_API_TLS_SERVER_NAME
 });
 
 let lastUsageRefresh = 0;
@@ -19,7 +22,7 @@ function assertConfigured() {
   const configError = api.getConfigurationError();
   if (configError) throw configError;
   if (!api.isConfigured) {
-    throw new Error('Configure XUI_API_URL et XUI_API_TOKEN dans le fichier .env.');
+    throw new Error('Configure XUI_API_URL et un jeton API ou les identifiants admin 3x-ui dans le fichier .env.');
   }
 }
 
@@ -29,7 +32,7 @@ function isConfigured() {
 
 function getConfigurationError() {
   if (api.getConfigurationError()) return api.getConfigurationError().message;
-  if (!api.isConfigured) return 'Configure XUI_API_URL et XUI_API_TOKEN dans le fichier .env.';
+  if (!api.isConfigured) return 'Configure XUI_API_URL et un jeton API ou les identifiants admin 3x-ui dans le fichier .env.';
   return null;
 }
 

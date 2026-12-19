@@ -43,6 +43,9 @@ module.exports = {
   MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY: getMobileRequestDecryptionPrivateKey(),
   XUI_API_URL: process.env.XUI_API_URL || '',
   XUI_API_TOKEN: process.env.XUI_API_TOKEN || '',
+  XUI_API_USERNAME: process.env.XUI_API_USERNAME || '',
+  XUI_API_PASSWORD: process.env.XUI_API_PASSWORD || '',
+  XUI_API_TLS_SERVER_NAME: process.env.XUI_API_TLS_SERVER_NAME || '',
 
   // Shared with menu.sh
   DB_DIR: '/etc/novaxtunnel',
