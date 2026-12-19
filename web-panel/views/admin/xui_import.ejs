@@ -1,0 +1,84 @@
+<%- include('../partials/head', { title: 'Importer les revendeurs 3x-ui — TFLOW' }) %>
+<div class="shell">
+  <%- include('../partials/sidebar', { role: 'admin' }) %>
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 class="page-title">Import des revendeurs 3x-ui</h1>
+        <p class="page-sub">Aperçu par commentaire exact avant toute modification locale.</p>
+      </div>
+      <a class="btn small subtle" href="/admin/xui">Retour aux inbounds</a>
+    </div>
+
+    <% if (error) { %><div class="alert error"><%= error %></div><% } %>
+    <% if (success) { %><div class="alert success"><%= success %></div><% } %>
+    <div class="alert">
+      Les commentaires sont regroupés sans synchronisation en arrière-plan. Les revendeurs créés ici n’ont pas de mot de passe utilisable : définissez-le depuis leur fiche admin. Les comptes déjà gérés par un autre revendeur ne seront jamais réattribués.
+    </div>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Groupes détectés (<%= groups.length %>)</h2></div>
+      <% if (!groups.length) { %>
+        <div class="empty-state">Aucun client VLESS avec commentaire n’a été trouvé.</div>
+      <% } else { %>
+        <form method="POST" action="/admin/xui/import-resellers">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th>Importer</th><th>Commentaire / revendeur</th><th>Comptes</th><th>Inbounds VLESS</th><th>Résultat / conflits</th></tr>
+              </thead>
+              <tbody>
+                <% groups.forEach((group, index) => { %>
+                  <tr>
+                    <td>
+                      <% if (group.canImport) { %>
+                        <input type="checkbox" name="comments" value="<%= group.username %>" id="import-<%= index %>">
+                      <% } else { %>
+                        <span class="pill locked_manual">Bloqué</span>
+                      <% } %>
+                    </td>
+                    <td>
+                      <% if (group.canImport) { %>
+                        <label for="import-<%= index %>"><b><%= group.username %></b></label>
+                      <% } else { %>
+                        <b><%= group.username %></b>
+                      <% } %>
+                      <div class="quota-text"><%= group.existingReseller ? 'Revendeur existant' : 'Nouveau revendeur (accès en attente)' %></div>
+                    </td>
+                    <td>
+                      <%= group.clients.length %> détecté(s), <%= group.newClientCount %> à importer
+                      <details>
+                        <summary>Détails des comptes</summary>
+                        <ul>
+                          <% group.clientSummaries.forEach((client) => { %>
+                            <li>
+                              <span class="mono"><%= client.email %></span> —
+                              <%= client.quotaGb == null ? 'Illimité' : fmtData(client.quotaGb) %> —
+                              <%= client.expiryDate || 'Sans expiration' %> —
+                              <%= client.state %>
+                            </li>
+                          <% }) %>
+                        </ul>
+                      </details>
+                    </td>
+                    <td><%= group.inboundLabels.join(', ') || '—' %></td>
+                    <td>
+                      <% if (group.errors.length) { %>
+                        <ul><% group.errors.forEach((message) => { %><li><%= message %></li><% }) %></ul>
+                      <% } else { %>
+                        <span class="pill active">Prêt à importer</span>
+                      <% } %>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+          <button class="btn" type="submit" onclick="return confirm('Importer les groupes sélectionnés dans TFLOW ?');">Importer la sélection</button>
+        </form>
+      <% } %>
+    </section>
+  </main>
+</div>
+</body>
+</html>

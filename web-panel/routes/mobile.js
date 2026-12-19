@@ -91,21 +91,26 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
   if (!client) return res.status(404).json({ error: 'Compte mobile introuvable.' });
 
   let template;
+  let profileEngine;
   let devicePublicKey;
   let password = '';
   let account;
   try {
-    template = mobileProfileStore.getTemplate();
-    if (!template) return res.status(503).json({ error: 'Aucun profil mobile par défaut n’est configuré.' });
-    const usesCore = template.Engine === 'xray' || template.Engine === 'v2ray';
-    if (client.type === 'xui' && !usesCore) {
-      return res.status(409).json({ error: 'Un compte 3x-ui doit utiliser le moteur Xray ou V2Ray.' });
+    if (!['ssh', 'xui'].includes(client.type)) {
+      return res.status(409).json({ error: 'Le type de compte associé ne prend pas en charge les profils mobiles.' });
     }
-    if (client.type !== 'xui' && usesCore) {
-      return res.status(409).json({ error: 'Associez l’application à un compte 3x-ui pour obtenir son UUID VLESS.' });
+    profileEngine = client.type === 'xui' ? client.mobile_engine : 'ssh';
+    const allowedProfiles = xuiAccounts.getAllowedMobileProfiles({
+      mobile_profiles_json: client.mobile_profiles_json,
+      protocols: client.reseller_protocols
+    });
+    if (!allowedProfiles.includes(profileEngine)) {
+      return res.status(403).json({ error: 'Ce profil mobile n’est pas autorisé pour le revendeur.' });
     }
-    if (template.Engine === 'ssh' && client.type !== 'ssh') {
-      return res.status(409).json({ error: 'Le compte mobile associé ne prend pas en charge les profils SSH.' });
+    template = mobileProfileStore.getTemplate(profileEngine);
+    if (!template) return res.status(503).json({ error: `Le profil mobile ${profileEngine} n’est pas configuré par l’administrateur.` });
+    if (template.Engine !== profileEngine) {
+      return res.status(503).json({ error: 'Le moteur du profil mobile configuré ne correspond pas au compte.' });
     }
     if (client.type === 'xui') {
       await xuiAccounts.refreshUsage();
@@ -114,11 +119,21 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
       if (client.type !== 'xui') {
         return res.status(409).json({ error: 'L’association mobile a changé pendant la synchronisation.' });
       }
+      if (client.mobile_engine !== profileEngine) {
+        return res.status(409).json({ error: 'Le moteur mobile du compte a changé pendant la synchronisation.' });
+      }
+      const currentProfiles = xuiAccounts.getAllowedMobileProfiles({
+        mobile_profiles_json: client.mobile_profiles_json,
+        protocols: client.reseller_protocols
+      });
+      if (!currentProfiles.includes(profileEngine)) {
+        return res.status(403).json({ error: 'Ce profil mobile n’est plus autorisé pour le revendeur.' });
+      }
     }
     account = mobileAccount.getSnapshot(client);
     if (account.status !== 'active') return res.status(403).json({ error: 'Ce compte est inactif ou expiré.' });
     devicePublicKey = getDeviceKey(client, request.devicePublicKey);
-    if (template.Engine === 'ssh') {
+    if (profileEngine === 'ssh') {
       password = clients.getClientPassword(client);
       if (!password) return res.status(503).json({ error: 'Les identifiants SSH du compte sont indisponibles.' });
     } else {
@@ -140,7 +155,7 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
     isLockConfig: template.isLockConfig !== undefined ? template.isLockConfig : false,
     isLockAppSettings: template.isLockAppSettings !== undefined ? template.isLockAppSettings : false,
     LockEditLogin: template.LockEditLogin !== undefined ? template.LockEditLogin : true,
-    ConfigAuthData: template.Engine === 'ssh' ? `${client.identifier}@${password}` : ''
+    ConfigAuthData: profileEngine === 'ssh' ? `${client.identifier}@${password}` : ''
   };
   const payload = {
     profile,

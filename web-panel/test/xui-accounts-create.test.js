@@ -10,7 +10,12 @@ const paths = [
   '../lib/xuiAccounts'
 ].map((path) => require.resolve(path));
 const previousModules = paths.map((path) => require.cache[path]);
-const reseller = { id: 7, status: 'active', protocols: '["xui"]' };
+const reseller = {
+  id: 7,
+  status: 'active',
+  protocols: '["xui"]',
+  allowed_inbound_ids_json: '[12]'
+};
 const inboundRows = [
   { id: 12, protocol: 'vless', enable: true, remark: 'VLESS TLS', port: 443 },
   { id: 13, protocol: 'trojan', enable: true, remark: 'Trojan', port: 8443 }

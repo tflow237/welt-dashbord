@@ -42,8 +42,10 @@ router.get('/', async (req, res) => {
     if (accessAllowed) {
       try {
         inbounds = await xuiAccounts.listEnabledInbounds();
+        const allowedIds = new Set(xuiAccounts.getAllowedInboundIds(reseller));
         vlessInbounds = inbounds.filter((inbound) =>
-          String(inbound.protocol || '').toLowerCase() === 'vless'
+          String(inbound.protocol || '').toLowerCase() === 'vless' &&
+          allowedIds.has(Number(inbound.id))
         );
       } catch (error) {
         connectionError = error.message;
@@ -68,6 +70,8 @@ router.get('/', async (req, res) => {
   res.render('reseller/xui', {
     reseller,
     accessAllowed,
+    mobileEngines: xuiAccounts.getAllowedMobileProfiles(reseller)
+      .filter((profile) => profile === 'xray' || profile === 'v2ray'),
     accounts: accountRows,
     stats: quota.getResellerStats(reseller),
     inbounds,

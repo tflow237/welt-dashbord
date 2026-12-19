@@ -1,4 +1,6 @@
 const { randomUUID } = require('node:crypto');
+const crypto = require('node:crypto');
+const bcrypt = require('bcryptjs');
 const db = require('../db/database');
 const config = require('../config');
 const quota = require('./quota');
@@ -83,6 +85,302 @@ async function listInbounds() {
 
 async function listEnabledInbounds() {
   return (await listInbounds()).filter((inbound) => inbound.enable === true);
+}
+
+async function listEnabledVlessInbounds() {
+  return (await listEnabledInbounds()).filter((inbound) =>
+    String(inbound.protocol || '').toLowerCase() === 'vless'
+  );
+}
+
+function getAllowedInboundIds(reseller) {
+  let ids;
+  try {
+    ids = JSON.parse(reseller.allowed_inbound_ids_json || '[]');
+  } catch {
+    throw new Error('La liste des inbounds autorisés du revendeur est invalide.');
+  }
+  if (!Array.isArray(ids) || ids.some((id) => !Number.isSafeInteger(Number(id)) || Number(id) < 1)) {
+    throw new Error('La liste des inbounds autorisés du revendeur est invalide.');
+  }
+  return [...new Set(ids.map(Number))];
+}
+
+function getAllowedMobileProfiles(reseller) {
+  let profiles;
+  try {
+    profiles = JSON.parse(reseller.mobile_profiles_json || '[]');
+  } catch {
+    throw new Error('La liste des profils mobiles autorisés du revendeur est invalide.');
+  }
+  if (!Array.isArray(profiles)) {
+    throw new Error('La liste des profils mobiles autorisés du revendeur est invalide.');
+  }
+  const allowed = new Set(['ssh', 'xray', 'v2ray']);
+  const normalized = [...new Set(profiles.filter((profile) => allowed.has(profile)))];
+  return normalized;
+}
+
+function expiryDateFromXui(value) {
+  const timestamp = Number(value);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) throw new Error('Date d’expiration invalide reçue de 3x-ui.');
+  return date.toISOString().slice(0, 10);
+}
+
+function getResellerImportPreview() {
+  assertConfigured();
+  return api.listClients().then((remoteClients) => {
+    if (!Array.isArray(remoteClients)) throw new Error('Réponse 3x-ui invalide : liste des clients attendue.');
+    const groups = new Map();
+    const inboundById = new Map();
+    const enabledVlessInbounds = new Set();
+    return api.listInbounds().then((inbounds) => {
+      for (const inbound of inbounds) {
+        const inboundId = Number(inbound.id);
+        inboundById.set(inboundId, inbound);
+        if (inbound.enable === true && String(inbound.protocol || '').toLowerCase() === 'vless') {
+          enabledVlessInbounds.add(inboundId);
+        }
+      }
+
+      for (const client of remoteClients) {
+        if (String(client.protocol || '').toLowerCase() !== 'vless') continue;
+        const comment = typeof client.comment === 'string' ? client.comment : '';
+        if (!comment.trim()) continue;
+        if (!groups.has(comment)) groups.set(comment, { username: comment, clients: [], inboundIds: [], errors: [] });
+        const group = groups.get(comment);
+        group.clients.push(client);
+        const inboundId = Number(client.inboundId);
+        if (!Number.isSafeInteger(inboundId) || inboundId < 1 || !enabledVlessInbounds.has(inboundId)) {
+          group.errors.push(`Le compte ${client.email || '(sans identifiant)'} utilise un inbound absent, désactivé ou non-VLESS.`);
+        } else if (!group.inboundIds.includes(inboundId)) {
+          group.inboundIds.push(inboundId);
+        }
+        try {
+          if (validateEmail(client.email) !== client.email) {
+            throw new Error('Identifiant XUI invalide : espaces superflus détectés.');
+          }
+        } catch (error) {
+          group.errors.push(error.message);
+        }
+        if (!client.uuid || !UUID_PATTERN.test(String(client.uuid))) {
+          group.errors.push(`UUID absent ou invalide pour ${client.email || 'un client'}.`);
+        }
+        const totalBytes = Number(client.totalGB);
+        if (!Number.isFinite(totalBytes) || totalBytes < 0) {
+          group.errors.push(`Quota invalide pour ${client.email || 'un client'}.`);
+        }
+        try {
+          expiryDateFromXui(client.expiryTime);
+        } catch (error) {
+          group.errors.push(error.message);
+        }
+        const trafficUp = Number(client.traffic && client.traffic.up);
+        const trafficDown = Number(client.traffic && client.traffic.down);
+        if (!Number.isSafeInteger(trafficUp) || trafficUp < 0
+          || !Number.isSafeInteger(trafficDown) || trafficDown < 0) {
+          group.errors.push(`Compteurs de trafic invalides pour ${client.email || 'un client'}.`);
+        }
+      }
+
+      const trackedByEmail = new Map(
+        db.prepare('SELECT email, reseller_id FROM xui_clients WHERE deleted = 0')
+          .all().map((account) => [account.email.toLowerCase(), account])
+      );
+      const resellers = db.prepare('SELECT id, username, protocols, mobile_profiles_json, data_quota_gb, max_users FROM resellers').all();
+      const exactResellerByUsername = new Map(resellers.map((reseller) => [reseller.username, reseller]));
+      const foldedResellerNames = new Map(resellers.map((reseller) => [reseller.username.toLowerCase(), reseller]));
+
+      return [...groups.values()].map((group) => {
+        const emailCounts = new Map();
+        for (const client of group.clients) {
+          if (typeof client.email !== 'string') continue;
+          const key = client.email.toLowerCase();
+          emailCounts.set(key, (emailCounts.get(key) || 0) + 1);
+        }
+        for (const [email, count] of emailCounts) {
+          if (count > 1) group.errors.push(`Le compte ${email} apparaît dans plusieurs inbounds et ne peut pas être importé comme un seul compte.`);
+        }
+
+        const exactReseller = exactResellerByUsername.get(group.username) || null;
+        const foldedReseller = foldedResellerNames.get(group.username.toLowerCase()) || null;
+        if (!/^[\p{L}\p{N}_. -]{1,64}$/u.test(group.username)) {
+          group.errors.push('Le commentaire doit contenir 1 à 64 lettres, chiffres, espaces, points, tirets ou tirets bas pour être un nom de revendeur.');
+        }
+        if (group.username !== group.username.trim()) {
+          group.errors.push('Le commentaire ne peut pas commencer ou finir par un espace.');
+        }
+        if (!exactReseller && foldedReseller) {
+          group.errors.push(`Collision de nom avec le revendeur existant "${foldedReseller.username}".`);
+        }
+
+        const existingIds = new Set(group.inboundIds);
+        const newClients = [];
+        const clientSummaries = [];
+        for (const client of group.clients) {
+          const tracked = typeof client.email === 'string' && trackedByEmail.get(client.email.toLowerCase());
+          const bytes = Number(client.totalGB) || 0;
+          clientSummaries.push({
+            email: client.email,
+            quotaGb: bytes > 0 ? bytes / (1024 ** 3) : null,
+            expiryDate: expiryDateFromXui(client.expiryTime),
+            state: !tracked
+              ? 'À importer'
+              : exactReseller && tracked.reseller_id === exactReseller.id
+                ? 'Déjà géré par ce revendeur'
+                : 'Conflit : déjà géré ailleurs'
+          });
+          if (!tracked) {
+            newClients.push(client);
+          } else if (!exactReseller || tracked.reseller_id !== exactReseller.id) {
+            group.errors.push(`Le compte ${client.email} est déjà géré par un autre revendeur.`);
+          }
+        }
+
+        if (exactReseller) {
+          const protocols = JSON.parse(exactReseller.protocols || '[]');
+          if (!protocols.includes('xui')) {
+            group.errors.push(`Le revendeur "${exactReseller.username}" n’a pas accès au protocole XUI.`);
+          }
+          const stats = quota.getResellerStats(exactReseller);
+          const activeCount = stats.activeClientCount || 0;
+          if (activeCount + newClients.length > exactReseller.max_users) {
+            group.errors.push(`La limite utilisateurs de "${exactReseller.username}" est insuffisante pour importer les comptes.`);
+          }
+          const importedQuota = newClients.reduce((sum, client) => {
+            const bytes = Number(client.totalGB) || 0;
+            return sum + (bytes > 0 ? bytes / (1024 ** 3) : 0);
+          }, 0);
+          const hasUnlimitedAccount = newClients.some((client) => !(Number(client.totalGB) > 0));
+          if (exactReseller.data_quota_gb != null
+            && (hasUnlimitedAccount || stats.totalCommittedGb + importedQuota > exactReseller.data_quota_gb)) {
+            group.errors.push(`Le quota total de "${exactReseller.username}" est insuffisant pour importer les comptes.`);
+          }
+        }
+
+        return {
+          ...group,
+          clientSummaries,
+          inboundLabels: [...existingIds].map((id) => {
+            const inbound = inboundById.get(id);
+            return `${inbound ? (inbound.remark || inbound.tag || 'VLESS') : 'VLESS'} :${inbound ? inbound.port : id}`;
+          }),
+          existingReseller: exactReseller ? exactReseller.username : null,
+          newClientCount: newClients.length,
+          canImport: group.errors.length === 0 && (exactReseller ? true : newClients.length > 0)
+        };
+      });
+    });
+  });
+}
+
+async function importResellersByComment(comments, actor) {
+  const selected = [...new Set([].concat(comments || []).filter((value) => typeof value === 'string'))];
+  if (!selected.length) throw new Error('Sélectionne au moins un commentaire à importer.');
+  const preview = await getResellerImportPreview();
+  const byUsername = new Map(preview.map((group) => [group.username, group]));
+  const selectedGroups = selected.map((username) => byUsername.get(username));
+  if (selectedGroups.some((group) => !group)) {
+    throw new Error('La liste des commentaires a changé depuis l’aperçu. Recharge la prévisualisation.');
+  }
+  const invalid = selectedGroups.find((group) => !group.canImport);
+  if (invalid) {
+    throw new Error(`Import refusé pour "${invalid.username}" : ${invalid.errors.join(' ') || 'aucun nouveau compte à importer.'}`);
+  }
+
+  const imported = db.transaction(() => {
+    let importedResellers = 0;
+    let importedClients = 0;
+    for (const group of selectedGroups) {
+      let reseller = db.prepare('SELECT * FROM resellers WHERE username = ?').get(group.username);
+      if (!reseller) {
+        const resellerQuota = group.clients.reduce((sum, client) => {
+          const bytes = Number(client.totalGB) || 0;
+          return sum + (bytes > 0 ? bytes / (1024 ** 3) : 0);
+        }, 0);
+        const randomPassword = crypto.randomBytes(32).toString('hex');
+        const result = db.prepare(`
+          INSERT INTO resellers (
+            username, password_hash, data_quota_gb, max_users, protocols,
+            allowed_inbound_ids_json, mobile_profiles_json, password_setup_required,
+            status, notes
+          ) VALUES (?, ?, ?, ?, '["xui"]', ?, '["xray"]', 1, 'active', ?)
+        `).run(
+          group.username,
+          bcrypt.hashSync(randomPassword, 10),
+          resellerQuota,
+          Math.max(1, group.clients.length),
+          JSON.stringify(group.inboundIds),
+          'Importé depuis 3x-ui (commentaire exact). Quota total initial = somme des quotas clients finis; à ajuster par l’administrateur. Définir un mot de passe avant la première connexion.'
+        );
+        reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(result.lastInsertRowid);
+        importedResellers += 1;
+      } else {
+        const protocols = [...new Set([...JSON.parse(reseller.protocols || '[]'), 'xui'])];
+        const allowedInbounds = [...new Set([...getAllowedInboundIds(reseller), ...group.inboundIds])];
+        const mobileProfiles = [...new Set([...getAllowedMobileProfiles(reseller), 'xray'])];
+        db.prepare(`
+          UPDATE resellers
+          SET protocols = ?, allowed_inbound_ids_json = ?, mobile_profiles_json = ?
+          WHERE id = ?
+        `).run(JSON.stringify(protocols), JSON.stringify(allowedInbounds), JSON.stringify(mobileProfiles), reseller.id);
+      }
+
+      const existingEmails = new Set(
+        db.prepare('SELECT email FROM xui_clients WHERE reseller_id = ? AND deleted = 0')
+          .all(reseller.id).map((account) => account.email.toLowerCase())
+      );
+      const insertClient = db.prepare(`
+        INSERT INTO xui_clients (
+          reseller_id, email, inbound_ids_json, quota_gb, expiry_date, usage_gb,
+          last_up_bytes, last_down_bytes, mobile_engine, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'xray', ?)
+      `);
+      for (const client of group.clients) {
+        if (existingEmails.has(client.email.toLowerCase())) continue;
+        const totalBytes = Number(client.totalGB) || 0;
+        const quotaGb = totalBytes > 0 ? totalBytes / (1024 ** 3) : null;
+        const up = Number(client.traffic && client.traffic.up) || 0;
+        const down = Number(client.traffic && client.traffic.down) || 0;
+        const usageGb = (up + down) / (1024 ** 3);
+        const expiryDate = expiryDateFromXui(client.expiryTime);
+        const expired = (expiryDate && expiryDate < new Date().toISOString().slice(0, 10))
+          || (quotaGb != null && usageGb >= quotaGb);
+        const status = expired ? 'locked_expired' : client.enable === false ? 'locked_manual' : 'active';
+        insertClient.run(
+          reseller.id,
+          client.email,
+          JSON.stringify([Number(client.inboundId)]),
+          quotaGb,
+          expiryDate,
+          usageGb,
+          up,
+          down,
+          status
+        );
+        importedClients += 1;
+      }
+      audit.log(actor.type, actor.name, 'xui_reseller_import',
+        `Import de ${group.clients.length} client(s) 3x-ui sous "${group.username}"`, reseller.id);
+    }
+    return { importedResellers, importedClients };
+  })();
+  return imported;
+}
+
+async function validateEnabledVlessInboundIds(input, { required = true } = {}) {
+  const values = [].concat(input || []).filter((value) => String(value).trim() !== '');
+  const ids = [...new Set(values.map(Number))];
+  if ((required && !ids.length) || ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+    throw new Error('Sélectionne au moins un inbound VLESS valide.');
+  }
+  const availableIds = new Set((await listEnabledVlessInbounds()).map((inbound) => Number(inbound.id)));
+  if (ids.some((id) => !availableIds.has(id))) {
+    throw new Error('Un inbound sélectionné est introuvable, désactivé ou n’utilise pas VLESS.');
+  }
+  return ids;
 }
 
 async function refreshUsage({ force = false } = {}) {
@@ -220,8 +518,13 @@ async function createClient(resellerId, input, actor) {
   const quotaGb = parseQuotaGb(input.quotaGb);
   const expiry = parseExpiryDate(input.expiryDate);
   const inboundIds = parseInboundIds(input.inboundIds);
+  const allowedMobileProfiles = getAllowedMobileProfiles(reseller).filter((profile) => profile === 'xray' || profile === 'v2ray');
+  const mobileEngine = String(input.mobileEngine || allowedMobileProfiles[0] || 'xray').toLowerCase();
   const installationId = mobileIdentity.normalizeInstallationId(input.appInstallationId);
   const mobileIdHash = installationId ? mobileIdentity.hashInstallationId(installationId) : null;
+  if ((mobileIdHash || input.mobileEngine) && !allowedMobileProfiles.includes(mobileEngine)) {
+    throw new Error('Le moteur mobile choisi n’est pas autorisé pour ce revendeur.');
+  }
   assertMobileInstallationAvailable(mobileIdHash);
   if (db.prepare('SELECT id FROM xui_clients WHERE email = ? COLLATE NOCASE AND deleted = 0').get(email)) {
     throw new Error('Cet identifiant XUI est déjà géré dans TFLOW.');
@@ -236,6 +539,9 @@ async function createClient(resellerId, input, actor) {
   const protocol = String(inbound.protocol || '').toLowerCase();
   if (protocol !== 'vless') {
     throw new Error('Choisis un inbound VLESS actif pour créer ce compte.');
+  }
+  if (!getAllowedInboundIds(reseller).includes(inboundIds[0])) {
+    throw new Error('Cet inbound VLESS n’est pas autorisé pour ton compte revendeur.');
   }
 
   await refreshUsage();
@@ -261,9 +567,10 @@ async function createClient(resellerId, input, actor) {
 
   try {
     const result = db.prepare(`
-      INSERT INTO xui_clients (reseller_id, email, inbound_ids_json, quota_gb, expiry_date, mobile_id_hash, status)
-      VALUES (?, ?, ?, ?, ?, ?, 'active')
-    `).run(reseller.id, email, JSON.stringify(inboundIds), quotaGb, expiry.date, mobileIdHash);
+      INSERT INTO xui_clients (
+        reseller_id, email, inbound_ids_json, quota_gb, expiry_date, mobile_id_hash, mobile_engine, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')
+    `).run(reseller.id, email, JSON.stringify(inboundIds), quotaGb, expiry.date, mobileIdHash, mobileEngine);
     audit.log(actor.type, actor.name, 'xui_client_create',
       `Création du compte XUI "${email}"`, reseller.id);
     return db.prepare('SELECT * FROM xui_clients WHERE id = ?').get(result.lastInsertRowid);
@@ -294,6 +601,12 @@ async function editClient(accountId, resellerId, input, actor) {
     : null;
   const quotaGb = parseQuotaGb(input.quotaGb);
   const expiry = parseExpiryDate(input.expiryDate);
+  const allowedMobileProfiles = getAllowedMobileProfiles(reseller)
+    .filter((profile) => profile === 'xray' || profile === 'v2ray');
+  const mobileEngine = String(input.mobileEngine || previousAccount.mobile_engine || 'xray').toLowerCase();
+  if ((mobileIdHash || input.mobileEngine) && !allowedMobileProfiles.includes(mobileEngine)) {
+    throw new Error('Le moteur mobile choisi n’est pas autorisé pour ce revendeur.');
+  }
   await refreshUsage();
   const account = getAccount(accountId, resellerId);
   quota.assertCanCreateClient(reseller, {
@@ -317,8 +630,8 @@ async function editClient(accountId, resellerId, input, actor) {
     expiryTime: expiry.timestamp,
     enable
   });
-  db.prepare('UPDATE xui_clients SET quota_gb = ?, expiry_date = ?, status = ?, mobile_id_hash = ?, mobile_public_key = ? WHERE id = ?')
-    .run(quotaGb, expiry.date, status, mobileIdHash, mobilePublicKey, account.id);
+  db.prepare('UPDATE xui_clients SET quota_gb = ?, expiry_date = ?, status = ?, mobile_id_hash = ?, mobile_public_key = ?, mobile_engine = ? WHERE id = ?')
+    .run(quotaGb, expiry.date, status, mobileIdHash, mobilePublicKey, mobileEngine, account.id);
   audit.log(actor.type, actor.name, 'xui_client_edit', `Modification du compte XUI "${account.email}"`, reseller.id);
   return { ...account, quota_gb: quotaGb, expiry_date: expiry.date, status };
 }
@@ -511,6 +824,12 @@ module.exports = {
   getConfigurationError,
   listInbounds,
   listEnabledInbounds,
+  listEnabledVlessInbounds,
+  getAllowedInboundIds,
+  getAllowedMobileProfiles,
+  getResellerImportPreview,
+  importResellersByComment,
+  validateEnabledVlessInboundIds,
   listAccounts,
   refreshUsage,
   createClient,

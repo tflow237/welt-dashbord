@@ -18,6 +18,15 @@ function actorFrom(req) {
   return { type: 'admin', name: req.session.username };
 }
 
+function parseMobileProfiles(input) {
+  const selected = [].concat(input || []);
+  const allowed = new Set(config.MOBILE_PROFILE_TYPES.map((profile) => profile.key));
+  if (selected.some((profile) => typeof profile !== 'string' || !allowed.has(profile))) {
+    throw new Error('Un profil mobile sélectionné est invalide.');
+  }
+  return [...new Set(selected)];
+}
+
 router.get('/live-usage', async (req, res) => {
   if (xuiAccounts.countManagedClients() > 0 && !xuiAccounts.isConfigured()) {
     return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
@@ -64,12 +73,24 @@ router.get('/resellers/:id/live-usage', async (req, res) => {
   });
 });
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const resellers = db.prepare('SELECT * FROM resellers ORDER BY created_at DESC').all();
   const enriched = resellers.map((r) => ({ ...r, stats: quota.getResellerStats(r) }));
   const activity = audit.recent(null, 10);
+  let vlessInbounds = [];
+  let xuiInboundError = null;
+  if (xuiAccounts.isConfigured()) {
+    try {
+      vlessInbounds = await xuiAccounts.listEnabledVlessInbounds();
+    } catch (error) {
+      xuiInboundError = error.message;
+    }
+  } else {
+    xuiInboundError = xuiAccounts.getConfigurationError();
+  }
   res.render('admin/dashboard', {
-    resellers: enriched, protocols: config.PROTOCOLS, activity,
+    resellers: enriched, protocols: config.PROTOCOLS, mobileProfileTypes: config.MOBILE_PROFILE_TYPES, activity,
+    vlessInbounds, xuiInboundError,
     serverMetrics: systemInfo.getServerMetrics(),
     error: req.query.error, success: req.query.success
   });
@@ -81,9 +102,11 @@ router.get('/activity', (req, res) => {
 });
 
 router.get('/mobile-profile', (req, res) => {
+  const engine = ['ssh', 'xray', 'v2ray'].includes(req.query.engine) ? req.query.engine : 'xray';
   res.render('admin/mobile_profile', {
-    profile: mobileProfileStore.getTemplate() || mobileProfileStore.defaultTemplate(),
-    profileConfigured: mobileProfileStore.isConfigured(),
+    profile: mobileProfileStore.getTemplate(engine) || mobileProfileStore.defaultTemplate(engine),
+    profileConfigured: mobileProfileStore.isConfigured(engine),
+    selectedEngine: engine,
     storageKeyConfigured: mobileProfileStore.isStorageKeyConfigured(),
     error: req.query.error,
     success: req.query.success
@@ -108,28 +131,38 @@ router.post('/mobile-profile', (req, res) => {
     }
     mobileProfileStore.saveTemplate(template);
     audit.log('admin', req.session.username, 'mobile_profile_update', 'Configuration mobile mise à jour');
-    res.redirect('/admin/mobile-profile?success=' + encodeURIComponent('Modèle mobile enregistré et chiffré.'));
+    res.redirect('/admin/mobile-profile?engine=' + encodeURIComponent(template.Engine) +
+      '&success=' + encodeURIComponent('Modèle mobile enregistré et chiffré.'));
   } catch (e) {
-    res.redirect('/admin/mobile-profile?error=' + encodeURIComponent(e.message));
+    const engine = ['ssh', 'xray', 'v2ray'].includes(req.body.Engine) ? req.body.Engine : 'xray';
+    res.redirect('/admin/mobile-profile?engine=' + engine + '&error=' + encodeURIComponent(e.message));
   }
 });
 
-router.post('/resellers', (req, res) => {
+router.post('/resellers', async (req, res) => {
   try {
     const { username, password, max_users, data_quota_gb, expiry_date, notes } = req.body;
     const protocols = [].concat(req.body.protocols || []);
+    const mobileProfiles = parseMobileProfiles(req.body.mobileProfiles);
     if (!username || !password) throw new Error('Nom d\'utilisateur et mot de passe requis.');
 
+    const allowedInboundIds = protocols.includes('xui')
+      ? await xuiAccounts.validateEnabledVlessInboundIds(req.body.inboundIds)
+      : [];
     const hash = bcrypt.hashSync(password, 10);
     const info = db.prepare(`
-      INSERT INTO resellers (username, password_hash, data_quota_gb, max_users, protocols, expiry_date, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO resellers (
+        username, password_hash, data_quota_gb, max_users, protocols,
+        allowed_inbound_ids_json, mobile_profiles_json, expiry_date, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       username,
       hash,
       data_quota_gb === '' ? null : parseFloat(data_quota_gb),
       parseInt(max_users, 10) || 10,
       JSON.stringify(protocols),
+      JSON.stringify(allowedInboundIds),
+      JSON.stringify(mobileProfiles),
       expiry_date || null,
       notes || ''
     );
@@ -141,7 +174,7 @@ router.post('/resellers', (req, res) => {
   }
 });
 
-router.get('/resellers/:id', (req, res) => {
+router.get('/resellers/:id', async (req, res) => {
   const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
   if (!reseller) return res.redirect('/admin?error=Reseller introuvable');
   const stats = quota.getResellerStats(reseller);
@@ -154,26 +187,47 @@ router.get('/resellers/:id', (req, res) => {
   }));
   const deletedClients = clientsLib.getDeletedClients(reseller.id);
   const activity = audit.recent(reseller.id, 10);
+  let vlessInbounds = [];
+  let xuiInboundError = null;
+  if (xuiAccounts.isConfigured()) {
+    try {
+      vlessInbounds = await xuiAccounts.listEnabledVlessInbounds();
+    } catch (error) {
+      xuiInboundError = error.message;
+    }
+  } else {
+    xuiInboundError = xuiAccounts.getConfigurationError();
+  }
 
   res.render('admin/reseller_detail', {
     reseller, stats, clients: clientsWithUsage, deletedClients, activity, protocols: config.PROTOCOLS,
+    mobileProfileTypes: config.MOBILE_PROFILE_TYPES,
+    vlessInbounds, xuiInboundError,
     error: req.query.error, success: req.query.success
   });
 });
 
-router.post('/resellers/:id/edit', (req, res) => {
+router.post('/resellers/:id/edit', async (req, res) => {
   const id = req.params.id;
   try {
     const { max_users, data_quota_gb, expiry_date, notes, new_password } = req.body;
     const protocols = [].concat(req.body.protocols || []);
+    const mobileProfiles = parseMobileProfiles(req.body.mobileProfiles);
+    const allowedInboundIds = protocols.includes('xui')
+      ? await xuiAccounts.validateEnabledVlessInboundIds(req.body.inboundIds)
+      : [];
 
     db.prepare(`
-      UPDATE resellers SET max_users = ?, data_quota_gb = ?, protocols = ?, expiry_date = ?, notes = ?
+      UPDATE resellers
+      SET max_users = ?, data_quota_gb = ?, protocols = ?, allowed_inbound_ids_json = ?,
+          mobile_profiles_json = ?, expiry_date = ?, notes = ?
       WHERE id = ?
     `).run(
       parseInt(max_users, 10) || 10,
       data_quota_gb === '' ? null : parseFloat(data_quota_gb),
       JSON.stringify(protocols),
+      JSON.stringify(allowedInboundIds),
+      JSON.stringify(mobileProfiles),
       expiry_date || null,
       notes || '',
       id
@@ -182,6 +236,7 @@ router.post('/resellers/:id/edit', (req, res) => {
     if (new_password) {
       const hash = bcrypt.hashSync(new_password, 10);
       db.prepare('UPDATE resellers SET password_hash = ? WHERE id = ?').run(hash, id);
+      db.prepare('UPDATE resellers SET password_setup_required = 0 WHERE id = ?').run(id);
     }
 
     audit.log('admin', req.session.username, 'reseller_edit', 'Paramètres du reseller mis à jour' + (new_password ? ' (mot de passe changé)' : ''), id);
@@ -195,6 +250,10 @@ router.post('/resellers/:id/toggle-lock', async (req, res) => {
   const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
   if (!reseller) return res.redirect('/admin?error=' + encodeURIComponent('Reseller introuvable.'));
   const newStatus = reseller.status === 'active' ? 'locked_manual' : 'active';
+  if (newStatus === 'active' && reseller.password_setup_required) {
+    return res.redirect(`/admin/resellers/${reseller.id}?error=` +
+      encodeURIComponent('Définis un mot de passe avant d’activer l’accès de ce revendeur.'));
+  }
   db.prepare('UPDATE resellers SET status = ? WHERE id = ?').run(newStatus, reseller.id);
   audit.log('admin', req.session.username, 'reseller_toggle_lock',
     `Reseller "${reseller.username}" ${newStatus === 'active' ? 'déverrouillé' : 'verrouillé'} manuellement`, reseller.id);

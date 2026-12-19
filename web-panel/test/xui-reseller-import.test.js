@@ -1,0 +1,206 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const dbPath = require.resolve('../db/database');
+const quotaPath = require.resolve('../lib/quota');
+const auditPath = require.resolve('../lib/audit');
+const apiPath = require.resolve('../lib/xuiApi');
+const metricsPath = require.resolve('../lib/xuiMetrics');
+const originalModules = new Map([
+  [dbPath, require.cache[dbPath]],
+  [quotaPath, require.cache[quotaPath]],
+  [auditPath, require.cache[auditPath]],
+  [apiPath, require.cache[apiPath]],
+  [metricsPath, require.cache[metricsPath]]
+]);
+
+const api = {
+  isConfigured: true,
+  getConfigurationError: () => null,
+  listClients: async () => [],
+  listInbounds: async () => []
+};
+const resellerRows = [];
+const clientRows = [];
+let nextResellerId = 1;
+let nextClientId = 1;
+const db = {
+  prepare(query) {
+    if (query.includes('SELECT email, reseller_id FROM xui_clients')) {
+      return { all: () => clientRows.filter((row) => !row.deleted).map(({ email, reseller_id }) => ({ email, reseller_id })) };
+    }
+    if (query.includes('SELECT id, username, protocols, mobile_profiles_json')) {
+      return { all: () => resellerRows };
+    }
+    if (query.includes('SELECT * FROM resellers WHERE username = ?')) {
+      return { get: (username) => resellerRows.find((row) => row.username === username) || null };
+    }
+    if (query.includes('INSERT INTO resellers')) {
+      return {
+        run: (username, password_hash, data_quota_gb, max_users, allowed_inbound_ids_json, notes) => {
+          const row = {
+            id: nextResellerId++,
+            username,
+            password_hash,
+            data_quota_gb,
+            max_users,
+            protocols: '["xui"]',
+            allowed_inbound_ids_json,
+            mobile_profiles_json: '["xray"]',
+            password_setup_required: 1,
+            status: 'active',
+            notes
+          };
+          resellerRows.push(row);
+          return { lastInsertRowid: row.id };
+        }
+      };
+    }
+    if (query.includes('SELECT * FROM resellers WHERE id = ?')) {
+      return { get: (id) => resellerRows.find((row) => row.id === id) || null };
+    }
+    if (query.includes('UPDATE resellers')) {
+      return {
+        run: (protocols, allowed_inbound_ids_json, mobile_profiles_json, id) => {
+          const row = resellerRows.find((item) => item.id === id);
+          Object.assign(row, { protocols, allowed_inbound_ids_json, mobile_profiles_json });
+        }
+      };
+    }
+    if (query.includes('SELECT email FROM xui_clients WHERE reseller_id = ?')) {
+      return { all: (resellerId) => clientRows.filter((row) => row.reseller_id === resellerId && !row.deleted).map(({ email }) => ({ email })) };
+    }
+    if (query.includes('INSERT INTO xui_clients')) {
+      return {
+        run: (reseller_id, email, inbound_ids_json, quota_gb, expiry_date, usage_gb, last_up_bytes, last_down_bytes, status) => {
+          clientRows.push({
+            id: nextClientId++,
+            reseller_id,
+            email,
+            inbound_ids_json,
+            quota_gb,
+            expiry_date,
+            usage_gb,
+            last_up_bytes,
+            last_down_bytes,
+            mobile_engine: 'xray',
+            status,
+            deleted: 0
+          });
+        }
+      };
+    }
+    if (query.includes('SELECT * FROM xui_clients WHERE email = ?')) {
+      return { get: (email) => clientRows.find((row) => row.email.toLowerCase() === email.toLowerCase()) || null };
+    }
+    if (query.includes('SELECT COUNT(*) AS count FROM xui_clients')) {
+      return { get: () => ({ count: clientRows.filter((row) => !row.deleted).length }) };
+    }
+    throw new Error(`Unexpected database query in test: ${query}`);
+  },
+  transaction: (callback) => () => callback()
+};
+
+function getResellerStats(reseller) {
+  const rows = clientRows.filter((row) => row.reseller_id === reseller.id && !row.deleted);
+  const count = rows.length;
+  const totalCommittedGb = rows.reduce((total, row) => total + (row.quota_gb || 0), 0);
+  return { activeClientCount: count, totalCommittedGb };
+}
+
+function mockedModule(id, exports) {
+  require.cache[id] = { id, filename: id, loaded: true, exports };
+}
+
+mockedModule(dbPath, db);
+mockedModule(quotaPath, { getResellerStats });
+mockedModule(auditPath, { log: () => {} });
+mockedModule(apiPath, { createXuiApi: () => api });
+mockedModule(metricsPath, {});
+
+const xuiAccounts = require('../lib/xuiAccounts');
+const validUuid = '72e392eb-c454-4b14-bb53-bdba943d94f7';
+
+test('import preview groups VLESS clients by exact comment and ignores blank comments', async () => {
+  api.listInbounds = async () => [
+    { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }
+  ];
+  api.listClients = async () => [
+    { email: 'a@example.test', uuid: validUuid, protocol: 'vless', inboundId: 12, comment: 'Fabrice', totalGB: 5 * (1024 ** 3), traffic: { up: 0, down: 0 } },
+    { email: 'b@example.test', uuid: validUuid, protocol: 'vless', inboundId: 12, comment: 'Fabrice', totalGB: 5 * (1024 ** 3), traffic: { up: 0, down: 0 } },
+    { email: 'c@example.test', uuid: validUuid, protocol: 'vless', inboundId: 12, comment: 'Fabrice ', totalGB: 5 * (1024 ** 3), traffic: { up: 0, down: 0 } },
+    { email: 'ignored@example.test', uuid: validUuid, protocol: 'vless', inboundId: 12, comment: '  ', totalGB: 0, traffic: { up: 0, down: 0 } }
+  ];
+
+  const groups = await xuiAccounts.getResellerImportPreview();
+  assert.equal(groups.length, 2);
+  const exact = groups.find((group) => group.username === 'Fabrice');
+  const padded = groups.find((group) => group.username === 'Fabrice ');
+  assert.equal(exact.clients.length, 2);
+  assert.deepEqual(exact.inboundLabels, ['VLESS TLS :443']);
+  assert.equal(exact.newClientCount, 2);
+  assert.equal(exact.canImport, true);
+  assert.equal(padded.clients.length, 1);
+  assert.equal(padded.canImport, false);
+  assert.match(padded.errors.join(' '), /commencer ou finir par un espace/);
+});
+
+test('import preview blocks clients assigned to invalid or disabled inbounds', async () => {
+  api.listInbounds = async () => [
+    { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: false }
+  ];
+  api.listClients = async () => [
+    { email: 'a@example.test', uuid: validUuid, protocol: 'vless', inboundId: 12, comment: 'Fabrice', totalGB: 0, traffic: { up: 0, down: 0 } }
+  ];
+
+  const [group] = await xuiAccounts.getResellerImportPreview();
+  assert.equal(group.canImport, false);
+  assert.match(group.errors.join(' '), /inbound absent, désactivé ou non-VLESS/);
+});
+
+test('confirmed comment import creates a locked reseller and preserves XUI account data', async () => {
+  api.listInbounds = async () => [
+    { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }
+  ];
+  api.listClients = async () => [
+    {
+      email: 'fabrice-client',
+      uuid: validUuid,
+      protocol: 'vless',
+      inboundId: 12,
+      comment: 'Fabrice',
+      totalGB: 5 * (1024 ** 3),
+      expiryTime: Date.now() + 86400000,
+      enable: true,
+      traffic: { up: 1024 ** 3, down: 2 * (1024 ** 3) }
+    }
+  ];
+
+  const result = await xuiAccounts.importResellersByComment(['Fabrice'], { type: 'admin', name: 'admin' });
+  assert.deepEqual(result, { importedResellers: 1, importedClients: 1 });
+  const reseller = resellerRows.find((row) => row.username === 'Fabrice');
+  assert.equal(reseller.password_setup_required, 1);
+  assert.equal(reseller.data_quota_gb, 5);
+  assert.deepEqual(JSON.parse(reseller.protocols), ['xui']);
+  assert.deepEqual(JSON.parse(reseller.allowed_inbound_ids_json), [12]);
+  assert.deepEqual(JSON.parse(reseller.mobile_profiles_json), ['xray']);
+
+  const account = clientRows.find((row) => row.email === 'fabrice-client');
+  assert.equal(account.reseller_id, reseller.id);
+  assert.equal(account.quota_gb, 5);
+  assert.deepEqual(JSON.parse(account.inbound_ids_json), [12]);
+  assert.equal(account.mobile_engine, 'xray');
+  assert.equal(account.usage_gb, 3);
+
+  const secondImport = await xuiAccounts.importResellersByComment(['Fabrice'], { type: 'admin', name: 'admin' });
+  assert.deepEqual(secondImport, { importedResellers: 0, importedClients: 0 });
+  assert.equal(clientRows.length, 1);
+});
+
+test.after(() => {
+  delete require.cache[require.resolve('../lib/xuiAccounts')];
+  for (const [id, original] of originalModules) {
+    delete require.cache[id];
+    if (original) require.cache[id] = original;
+  }
+});

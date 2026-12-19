@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS resellers (
   data_quota_gb REAL,               -- NULL = unlimited
   max_users INTEGER NOT NULL DEFAULT 10,
   protocols TEXT NOT NULL DEFAULT '[]', -- JSON array of allowed protocol keys
+  allowed_inbound_ids_json TEXT NOT NULL DEFAULT '[]',
+  mobile_profiles_json TEXT NOT NULL DEFAULT '[]',
+  password_setup_required INTEGER NOT NULL DEFAULT 0,
   expiry_date TEXT,                 -- NULL = never expires
   status TEXT NOT NULL DEFAULT 'active', -- active | locked_manual | locked_expired
   consumed_quota_gb REAL NOT NULL DEFAULT 0, -- permanently-counted quota from deleted clients
@@ -47,6 +50,24 @@ CREATE TABLE IF NOT EXISTS clients (
 
 CREATE INDEX IF NOT EXISTS idx_clients_reseller ON clients(reseller_id);
 `);
+
+try {
+  db.exec("ALTER TABLE resellers ADD COLUMN allowed_inbound_ids_json TEXT NOT NULL DEFAULT '[]'");
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec("ALTER TABLE resellers ADD COLUMN mobile_profiles_json TEXT NOT NULL DEFAULT '[]'");
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec('ALTER TABLE resellers ADD COLUMN password_setup_required INTEGER NOT NULL DEFAULT 0');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
 
 // Migration: older databases were created before this column existed. SQLite has no
 // "ADD COLUMN IF NOT EXISTS", so we just try and ignore the error when it's already there.
@@ -90,6 +111,23 @@ CREATE TABLE IF NOT EXISTS panel_settings (
 );
 `);
 
+const mobileProfileMigrationKey = 'mobile_profile_permissions_migration_v1';
+if (!db.prepare('SELECT 1 FROM panel_settings WHERE key = ?').get(mobileProfileMigrationKey)) {
+  const resellers = db.prepare("SELECT id, protocols FROM resellers WHERE mobile_profiles_json = '[]'").all();
+  const updateProfiles = db.prepare('UPDATE resellers SET mobile_profiles_json = ? WHERE id = ?');
+  const migrateMobileProfilePermissions = db.transaction(() => {
+    for (const reseller of resellers) {
+      const protocols = JSON.parse(reseller.protocols || '[]');
+      const profiles = [];
+      if (protocols.some((protocol) => protocol.startsWith('ssh') || protocol === 'slowdns')) profiles.push('ssh');
+      if (protocols.includes('xui')) profiles.push('xray');
+      updateProfiles.run(JSON.stringify(profiles), reseller.id);
+    }
+    db.prepare('INSERT INTO panel_settings (key, value) VALUES (?, ?)').run(mobileProfileMigrationKey, 'complete');
+  });
+  migrateMobileProfilePermissions();
+}
+
 // quota_reset_offset_gb lets an admin "reset the reseller's displayed consumed total to 0"
 // as a pure display action (like zeroing an odometer trip counter) WITHOUT touching any
 // client's own live usage or the historical consumed_quota_gb banked from deleted/reset
@@ -128,6 +166,7 @@ CREATE TABLE IF NOT EXISTS xui_clients (
   last_down_bytes INTEGER NOT NULL DEFAULT 0,
   mobile_id_hash TEXT,
   mobile_public_key TEXT,
+  mobile_engine TEXT NOT NULL DEFAULT 'xray',
   status TEXT NOT NULL DEFAULT 'active',
   deleted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now')),
@@ -150,6 +189,12 @@ try {
 
 try {
   db.exec('ALTER TABLE xui_clients ADD COLUMN mobile_public_key TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec("ALTER TABLE xui_clients ADD COLUMN mobile_engine TEXT NOT NULL DEFAULT 'xray'");
 } catch (e) {
   if (!/duplicate column/i.test(e.message)) throw e;
 }

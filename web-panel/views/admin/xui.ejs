@@ -40,6 +40,12 @@
 
     <% if (!connectionError) { %>
     <div class="panel">
+      <div class="panel-head"><h2>Importer les revendeurs depuis 3x-ui</h2></div>
+      <p class="muted">Les commentaires identiques des clients VLESS sont regroupés comme un revendeur. L’import reste manuel après vérification de l’aperçu.</p>
+      <a class="btn" href="/admin/xui/import-preview">Prévisualiser les commentaires</a>
+    </div>
+
+    <div class="panel">
       <div class="panel-head"><h2><%= t('xui.admin.create_inbound') %></h2></div>
       <p class="muted"><%= t('xui.admin.json_hint') %></p>
       <form method="POST" action="/admin/xui/inbounds" data-xui-config-form

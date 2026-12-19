@@ -104,6 +104,9 @@ const DICT = {
   'xui.reseller.no_inbounds': { fr: 'Aucun inbound VLESS actif n’est disponible. Contacte l’administrateur.', en: 'No active VLESS inbound is available. Contact the administrator.' },
   'xui.reseller.missing_remote': { fr: 'Absent de 3x-ui', en: 'Missing from 3x-ui' },
   'xui.reseller.sync_warning': { fr: 'Les statistiques affichées peuvent être en retard; la synchronisation avec 3x-ui a échoué.', en: 'Displayed statistics may be stale; synchronization with 3x-ui failed.' },
+  'reseller.inbound_access_label': { fr: 'Inbounds VLESS attribués', en: 'Assigned VLESS inbounds' },
+  'reseller.inbound_access_hint': { fr: 'Le revendeur pourra créer des comptes uniquement sur les inbounds sélectionnés.', en: 'The reseller can create accounts only on the selected inbounds.' },
+  'reseller.setup_pending': { fr: 'Compte importé depuis 3x-ui : définis un mot de passe ci-dessous avant de communiquer l’accès au revendeur.', en: 'Imported from 3x-ui: set a password below before sharing access with the reseller.' },
 
   'login.subtitle': { fr: 'Panel Admin / Reseller', en: 'Admin / Reseller Panel' },
   'login.username': { fr: 'Identifiant', en: 'Username' },
@@ -112,6 +115,7 @@ const DICT = {
   'login.error.fields': { fr: 'Veuillez remplir tous les champs.', en: 'Please fill in all fields.' },
   'login.error.bad_creds': { fr: 'Identifiants incorrects.', en: 'Incorrect credentials.' },
   'login.error.locked': { fr: 'Votre compte est verrouillé. Contactez votre administrateur.', en: 'Your account is locked. Contact your administrator.' },
+  'login.error.setup_pending': { fr: 'Ce compte est en cours de configuration. Contactez l’administrateur.', en: 'This account setup is pending. Contact the administrator.' },
   'login.error.server': { fr: 'Erreur serveur, réessayez.', en: 'Server error, please try again.' },
   'login.error.rate_limited': { fr: 'Trop de tentatives de connexion. Réessayez dans quelques minutes.', en: 'Too many login attempts. Try again in a few minutes.' },
 

@@ -134,6 +134,7 @@ test('XUI API reads clients and traffic from the inbound list endpoint', async (
     enable: true,
     uuid: 'client-uuid',
     inboundId: 12,
+    protocol: 'vless',
     expiryTime: 0,
     traffic: { up: 100, down: 200 }
   }]);

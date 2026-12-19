@@ -51,6 +51,9 @@ router.post('/login', loginLimiter, (req, res) => {
 
   const reseller = db.prepare('SELECT * FROM resellers WHERE username = ?').get(username);
   if (reseller && bcrypt.compareSync(password, reseller.password_hash)) {
+    if (reseller.password_setup_required) {
+      return res.render('login', { error: tr(req, 'login.error.setup_pending') });
+    }
     if (reseller.status !== 'active') {
       return res.render('login', { error: tr(req, 'login.error.locked') });
     }

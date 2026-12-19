@@ -50,6 +50,35 @@ router.get('/', async (req, res) => {
   });
 });
 
+router.get('/import-preview', async (req, res) => {
+  let groups = [];
+  let error = req.query.error || null;
+  try {
+    groups = await xuiAccounts.getResellerImportPreview();
+  } catch (previewError) {
+    error = previewError.message;
+  }
+  res.set('Cache-Control', 'no-store');
+  res.render('admin/xui_import', {
+    groups,
+    error,
+    success: req.query.success || null
+  });
+});
+
+router.post('/import-resellers', async (req, res) => {
+  try {
+    const result = await xuiAccounts.importResellersByComment(req.body.comments, {
+      type: 'admin',
+      name: req.session.username
+    });
+    const message = `${result.importedResellers} revendeur(s) créé(s), ${result.importedClients} compte(s) importé(s). Les nouveaux revendeurs doivent recevoir un mot de passe depuis leur fiche admin.`;
+    res.redirect('/admin/xui/import-preview?success=' + encodeURIComponent(message));
+  } catch (error) {
+    res.redirect('/admin/xui/import-preview?error=' + encodeURIComponent(error.message));
+  }
+});
+
 router.post('/inbounds', async (req, res) => {
   try {
     const inbound = parseInboundJson(req.body.inbound_json);

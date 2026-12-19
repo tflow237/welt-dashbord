@@ -1,7 +1,12 @@
 const crypto = require('crypto');
 const config = require('../config');
 
-const SETTING_KEY = 'mobile_profile_v1';
+const LEGACY_SETTING_KEY = 'mobile_profile_v1';
+const SETTING_KEYS = {
+  ssh: 'mobile_profile_ssh_v1',
+  xray: 'mobile_profile_xray_v1',
+  v2ray: 'mobile_profile_v2ray_v1'
+};
 const STORAGE_AAD = Buffer.from('TFLOW-MOBILE-PROFILE-V1', 'utf8');
 const DEFAULT_TEMPLATE = {
   appVersion: 22,
@@ -146,8 +151,8 @@ function bindXuiClientUuid(coreConfigText, clientUuid) {
   return boundConfig;
 }
 
-function defaultTemplate() {
-  return { ...DEFAULT_TEMPLATE };
+function defaultTemplate(engine = DEFAULT_TEMPLATE.Engine) {
+  return { ...DEFAULT_TEMPLATE, Engine: engine };
 }
 
 function createTemplateFromForm(form) {
@@ -212,26 +217,48 @@ function decryptTemplate(encryptedValue, encodedKey) {
   return validateTemplate(JSON.parse(plaintext.toString('utf8')));
 }
 
-function getTemplate() {
+function getTemplate(engine) {
   const db = require('../db/database');
-  const row = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(SETTING_KEY);
-  if (!row) return null;
-  return decryptTemplate(row.value, config.MOBILE_PROFILE_STORAGE_KEY);
+  if (engine && !SETTING_KEYS[engine]) throw new Error('Moteur de profil mobile invalide.');
+  if (engine) {
+    const row = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(SETTING_KEYS[engine]);
+    if (row) return decryptTemplate(row.value, config.MOBILE_PROFILE_STORAGE_KEY);
+    const legacy = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(LEGACY_SETTING_KEY);
+    if (!legacy) return null;
+    const template = decryptTemplate(legacy.value, config.MOBILE_PROFILE_STORAGE_KEY);
+    return template.Engine === engine ? template : null;
+  }
+
+  const legacy = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(LEGACY_SETTING_KEY);
+  if (legacy) return decryptTemplate(legacy.value, config.MOBILE_PROFILE_STORAGE_KEY);
+  for (const key of Object.values(SETTING_KEYS)) {
+    const row = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(key);
+    if (row) return decryptTemplate(row.value, config.MOBILE_PROFILE_STORAGE_KEY);
+  }
+  return null;
 }
 
 function saveTemplate(template) {
   const db = require('../db/database');
-  const encrypted = encryptTemplate(template, config.MOBILE_PROFILE_STORAGE_KEY);
+  const normalized = validateTemplate(template);
+  const settingKey = SETTING_KEYS[normalized.Engine];
+  const encrypted = encryptTemplate(normalized, config.MOBILE_PROFILE_STORAGE_KEY);
   db.prepare(`
     INSERT INTO panel_settings (key, value, updated_at)
     VALUES (?, ?, datetime('now'))
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')
-  `).run(SETTING_KEY, encrypted);
+  `).run(settingKey, encrypted);
 }
 
-function isConfigured() {
+function isConfigured(engine) {
   const db = require('../db/database');
-  return !!db.prepare('SELECT 1 FROM panel_settings WHERE key = ?').get(SETTING_KEY);
+  if (engine && !SETTING_KEYS[engine]) throw new Error('Moteur de profil mobile invalide.');
+  if (engine) {
+    return !!getTemplate(engine);
+  }
+  return !!db.prepare(
+    `SELECT 1 FROM panel_settings WHERE key IN (?, ?, ?, ?) LIMIT 1`
+  ).get(LEGACY_SETTING_KEY, ...Object.values(SETTING_KEYS));
 }
 
 function isStorageKeyConfigured() {

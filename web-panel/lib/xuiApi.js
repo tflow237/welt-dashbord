@@ -251,6 +251,7 @@ function createXuiApi({
           id: client.id || (stat && stat.uuid) || '',
           uuid: (stat && stat.uuid) || client.id || '',
           inboundId: Number(inbound.id),
+          protocol: String(inbound.protocol || '').toLowerCase(),
           enable: stat && typeof stat.enable === 'boolean' ? stat.enable : Boolean(client.enable),
           totalGB: client.totalGB ?? (stat && stat.total) ?? 0,
           expiryTime: client.expiryTime ?? (stat && stat.expiryTime) ?? 0,

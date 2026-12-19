@@ -7,13 +7,15 @@ function findLinkedClient(installationId) {
   if (!normalizedId) return null;
   const idHash = mobileIdentity.hashInstallationId(normalizedId);
   const sshClient = db.prepare(`
-    SELECT clients.*, resellers.username AS reseller_name
+    SELECT clients.*, resellers.username AS reseller_name,
+      resellers.mobile_profiles_json, resellers.protocols AS reseller_protocols
     FROM clients
     JOIN resellers ON resellers.id = clients.reseller_id
     WHERE clients.mobile_id_hash = ? AND clients.deleted = 0
   `).get(idHash);
   const xuiClient = db.prepare(`
-    SELECT xui_clients.*, resellers.username AS reseller_name
+    SELECT xui_clients.*, resellers.username AS reseller_name,
+      resellers.mobile_profiles_json, resellers.protocols AS reseller_protocols
     FROM xui_clients
     JOIN resellers ON resellers.id = xui_clients.reseller_id
     WHERE xui_clients.mobile_id_hash = ? AND xui_clients.deleted = 0

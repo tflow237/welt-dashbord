@@ -53,6 +53,41 @@ test('mobile profile template is encrypted at rest and decrypts with its key', (
   assert.deepEqual(mobileProfileStore.decryptTemplate(encrypted, storageKey), profile);
 });
 
+test('mobile profiles are stored per engine and legacy profiles remain available for their engine', () => {
+  const dbPath = require.resolve('../db/database');
+  const originalDatabase = require.cache[dbPath];
+  const config = require('../config');
+  const originalStorageKey = config.MOBILE_PROFILE_STORAGE_KEY;
+  const settings = new Map();
+  require.cache[dbPath] = {
+    id: dbPath,
+    filename: dbPath,
+    loaded: true,
+    exports: {
+      prepare: () => ({
+        get: (key) => settings.has(key) ? { value: settings.get(key) } : null,
+        run: (key, value) => settings.set(key, value)
+      })
+    }
+  };
+  config.MOBILE_PROFILE_STORAGE_KEY = storageKey;
+  try {
+    mobileProfileStore.saveTemplate(profile);
+    assert.deepEqual(mobileProfileStore.getTemplate('ssh'), profile);
+    assert.equal(settings.has('mobile_profile_ssh_v1'), true);
+    assert.equal(settings.get('mobile_profile_ssh_v1').includes('vpn.example.test'), false);
+
+    const legacyEnvelope = encryptLegacyTemplate(profile);
+    settings.set('mobile_profile_v1', legacyEnvelope);
+    assert.deepEqual(mobileProfileStore.getTemplate('ssh'), profile);
+    assert.equal(mobileProfileStore.getTemplate('xray'), null);
+  } finally {
+    config.MOBILE_PROFILE_STORAGE_KEY = originalStorageKey;
+    delete require.cache[dbPath];
+    if (originalDatabase) require.cache[dbPath] = originalDatabase;
+  }
+});
+
 test('mobile profile form builds the complete app template without shared credentials', () => {
   const template = mobileProfileStore.createTemplateFromForm({
     ServerSSH: 'ssh.example.test:443',

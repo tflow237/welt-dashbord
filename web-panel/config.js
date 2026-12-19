@@ -73,6 +73,11 @@ module.exports = {
     { key: 'zivpn', label: 'ZIVPN' },
     { key: 'xui', label: 'VLESS accounts (3x-ui)' }
   ],
+  MOBILE_PROFILE_TYPES: [
+    { key: 'ssh', label: 'SSH mobile profile' },
+    { key: 'xray', label: 'Xray mobile profile' },
+    { key: 'v2ray', label: 'V2Ray mobile profile' }
+  ],
 
   // Bridge into the terminal panel (menu.sh) for admin-only system-level actions (protocol
   // installs, torrent blocking) that reuse the exact same tested bash logic instead of a

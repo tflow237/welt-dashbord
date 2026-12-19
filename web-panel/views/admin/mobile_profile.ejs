@@ -21,6 +21,11 @@
         <%= storageKeyConfigured ? t('mobile_profile.storage_ready') : t('mobile_profile.storage_missing') %>
         · <%= profileConfigured ? t('mobile_profile.configured') : t('mobile_profile.not_configured') %>
       </p>
+      <div class="checkbox-row" style="margin:12px 0 20px;">
+        <a class="btn small <%= selectedEngine === 'ssh' ? '' : 'subtle' %>" href="/admin/mobile-profile?engine=ssh">Profil SSH</a>
+        <a class="btn small <%= selectedEngine === 'xray' ? '' : 'subtle' %>" href="/admin/mobile-profile?engine=xray">Profil Xray</a>
+        <a class="btn small <%= selectedEngine === 'v2ray' ? '' : 'subtle' %>" href="/admin/mobile-profile?engine=v2ray">Profil V2Ray</a>
+      </div>
       <div class="alert"><%= t('mobile_profile.json_help') %></div>
       <form method="POST" action="/admin/mobile-profile">
         <div class="grid-2">

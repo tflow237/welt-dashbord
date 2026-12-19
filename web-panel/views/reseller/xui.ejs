@@ -52,6 +52,15 @@
               <input type="number" name="quotaGb" min="1" step="1" placeholder="<%= t('common.unlimited') %>">
             </div>
           </div>
+          <% if (mobileEngines.length) { %>
+            <label>Moteur mobile</label>
+            <select name="mobileEngine">
+              <% mobileEngines.forEach((engine) => { %>
+                <option value="<%= engine %>"><%= engine === 'xray' ? 'Xray' : 'V2Ray' %></option>
+              <% }) %>
+            </select>
+            <div class="server-stat-hint">L’application utilisera automatiquement ce moteur et l’UUID du compte lié.</div>
+          <% } %>
           <label><%= t('clients.mobile_id_label') %></label>
           <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false">
           <div class="server-stat-hint"><%= t('clients.mobile_id_hint') %></div>
@@ -141,6 +150,14 @@
                           <div><label><%= t('xui.reseller.quota') %></label><input type="number" name="quotaGb" min="1" step="1" value="<%= account.quota_gb == null ? '' : account.quota_gb %>"></div>
                           <div><label><%= t('xui.reseller.expiry') %></label><input type="date" name="expiryDate" value="<%= account.expiry_date || '' %>"></div>
                         </div>
+                        <% if (mobileEngines.length) { %>
+                          <label>Moteur mobile</label>
+                          <select name="mobileEngine">
+                            <% mobileEngines.forEach((engine) => { %>
+                              <option value="<%= engine %>" <%= account.mobile_engine === engine ? 'selected' : '' %>><%= engine === 'xray' ? 'Xray' : 'V2Ray' %></option>
+                            <% }) %>
+                          </select>
+                        <% } %>
                         <label><%= t('clients.mobile_id_label') %></label>
                         <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false" placeholder="<%= t('clients.mobile_id_replace') %>">
                         <% if (account.mobile_id_hash) { %>

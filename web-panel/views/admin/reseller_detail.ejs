@@ -17,6 +17,9 @@
 
     <% if (error) { %><div class="alert error"><%= error %></div><% } %>
     <% if (success) { %><div class="alert success"><%= success %></div><% } %>
+    <% if (reseller.password_setup_required) { %>
+      <div class="alert"><%= t('reseller.setup_pending') %></div>
+    <% } %>
 
     <div class="stat-grid" data-live-usage-url="/admin/resellers/<%= reseller.id %>/live-usage">
       <div class="stat-card">
@@ -103,6 +106,36 @@
             </label>
           <% }) %>
         </div>
+
+        <label>Profils mobiles autorisés</label>
+        <p class="server-stat-hint">L’application reçoit automatiquement le profil correspondant au compte lié.</p>
+        <div class="checkbox-row">
+          <% const allowedMobileProfiles = JSON.parse(reseller.mobile_profiles_json || '[]'); %>
+          <% mobileProfileTypes.forEach(profileType => { %>
+            <label class="checkbox-pill">
+              <input type="checkbox" name="mobileProfiles" value="<%= profileType.key %>" <%= allowedMobileProfiles.includes(profileType.key) ? 'checked' : '' %>>
+              <%= profileType.label %>
+            </label>
+          <% }) %>
+        </div>
+
+        <label><%= t('reseller.inbound_access_label') %></label>
+        <p class="server-stat-hint"><%= t('reseller.inbound_access_hint') %></p>
+        <% if (xuiInboundError) { %>
+          <div class="alert error"><%= xuiInboundError %></div>
+        <% } else if (!vlessInbounds.length) { %>
+          <div class="empty-state"><%= t('xui.reseller.no_inbounds') %></div>
+        <% } else { %>
+          <div class="checkbox-row">
+            <% const assignedInboundIds = JSON.parse(reseller.allowed_inbound_ids_json || '[]').map(Number); %>
+            <% vlessInbounds.forEach((inbound) => { %>
+              <label class="checkbox-pill">
+                <input type="checkbox" name="inboundIds" value="<%= inbound.id %>" <%= assignedInboundIds.includes(Number(inbound.id)) ? 'checked' : '' %>>
+                <%= inbound.remark || 'VLESS' %> :<%= inbound.port %>
+              </label>
+            <% }) %>
+          </div>
+        <% } %>
 
         <label><%= t('common.new_password_optional') %></label>
         <input type="password" name="new_password">
