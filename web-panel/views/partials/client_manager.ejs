@@ -3,7 +3,16 @@
 
   <% const clientProtocols = allowedProtocols.filter(p => p.key !== 'xui'); %>
   <% if (clientProtocols.length === 0) { %>
-    <div class="empty-state"><%= allowedProtocols.some(p => p.key === 'xui') ? t('clients.xui_only') : t('clients.no_protocols') %></div>
+    <div class="empty-state">
+      <% if (allowedProtocols.some(p => p.key === 'xui')) { %>
+        <%= t('clients.xui_only') %>
+        <% if (typeof xuiCreateUrl !== 'undefined') { %>
+          <div><a class="btn small" href="<%= xuiCreateUrl %>"><%= t('xui.reseller.title') %></a></div>
+        <% } %>
+      <% } else { %>
+        <%= t('clients.no_protocols') %>
+      <% } %>
+    </div>
   <% } else { %>
   <form method="POST" action="<%= createAction %>">
     <label><%= t('clients.account_type') %></label>

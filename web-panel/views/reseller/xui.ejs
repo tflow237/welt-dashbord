@@ -34,11 +34,11 @@
         </div>
       </div>
 
-      <% if (!connectionError && !inbounds.length) { %>
+      <% if (!connectionError && !vlessInbounds.length) { %>
         <div class="alert"><%= t('xui.reseller.no_inbounds') %></div>
       <% } %>
 
-      <% if (!connectionError && inbounds.length) { %>
+      <% if (!connectionError && vlessInbounds.length) { %>
       <div class="panel">
         <div class="panel-head"><h2><%= t('xui.reseller.create') %></h2></div>
         <form method="POST" action="/reseller/xui/clients">
@@ -58,8 +58,8 @@
           <label><%= t('xui.reseller.inbounds') %></label>
           <select name="inboundIds" required>
             <option value=""><%= t('xui.reseller.select_inbound') %></option>
-            <% inbounds.forEach((inbound) => { %>
-              <option value="<%= inbound.id %>"><%= inbound.remark || inbound.protocol %> :<%= inbound.port %></option>
+            <% vlessInbounds.forEach((inbound) => { %>
+              <option value="<%= inbound.id %>"><%= inbound.remark || 'VLESS' %> :<%= inbound.port %></option>
             <% }) %>
           </select>
           <div class="server-stat-hint"><%= t('xui.reseller.one_inbound_hint') %></div>

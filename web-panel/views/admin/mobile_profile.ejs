@@ -21,7 +21,7 @@
         <%= storageKeyConfigured ? t('mobile_profile.storage_ready') : t('mobile_profile.storage_missing') %>
         · <%= profileConfigured ? t('mobile_profile.configured') : t('mobile_profile.not_configured') %>
       </p>
-      <p class="server-stat-hint"><%= t('mobile_profile.json_help') %></p>
+      <div class="alert"><%= t('mobile_profile.json_help') %></div>
       <form method="POST" action="/admin/mobile-profile">
         <div class="grid-2">
           <div>

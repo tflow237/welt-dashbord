@@ -33,6 +33,7 @@ router.get('/', async (req, res) => {
   const accessAllowed = hasXuiAccess(reseller);
   const accounts = xuiAccounts.listAccounts(reseller.id);
   let inbounds = [];
+  let vlessInbounds = [];
   let connectionError = (accessAllowed || accounts.length > 0)
     ? xuiAccounts.getConfigurationError()
     : null;
@@ -41,6 +42,9 @@ router.get('/', async (req, res) => {
     if (accessAllowed) {
       try {
         inbounds = await xuiAccounts.listEnabledInbounds();
+        vlessInbounds = inbounds.filter((inbound) =>
+          String(inbound.protocol || '').toLowerCase() === 'vless'
+        );
       } catch (error) {
         connectionError = error.message;
       }
@@ -67,6 +71,7 @@ router.get('/', async (req, res) => {
     accounts: accountRows,
     stats: quota.getResellerStats(reseller),
     inbounds,
+    vlessInbounds,
     connectionError,
     syncWarning,
     error: req.query.error,

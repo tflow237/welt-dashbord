@@ -81,12 +81,13 @@ protocol-specific settings; client records are preserved during inbound edits,
 and TFLOW blocks deleting an inbound that is still assigned to managed reseller
 clients.
 
-To authorize a reseller, enable **3x-ui Tunnels** in that reseller's protocol
-permissions. They can then manage their own client records on active inbounds;
-each client must be assigned to exactly one inbound, as required by 3x-ui
-v2.9.3's client API.
-Each XUI client is tied to one reseller in TFLOW; other resellers cannot access
-it. XUI quotas are entered as whole GB; TFLOW converts them to the byte values
+To authorize a reseller, enable **VLESS accounts (3x-ui)** in that reseller's protocol
+permissions. The reseller's **My VLESS accounts** page lists active VLESS
+inbounds and creates accounts directly on the selected inbound; the admin-only
+tunnel page remains for managing inbound configuration. Each client is assigned
+to exactly one inbound, as required by 3x-ui v2.9.3's client API. Each account
+is tied to one reseller in TFLOW; other resellers cannot access it. Quotas are
+entered as whole GB; TFLOW converts them to the byte values
 expected by 3x-ui and repairs tracked accounts created by older TFLOW versions
 with the previous unit mismatch. Usage is sampled from the 3x-ui API,
 using the native inbound client and traffic endpoints, accumulated across
@@ -97,6 +98,10 @@ Clients created directly in 3x-ui are not automatically assigned to a
 reseller in TFLOW.
 
 ## Mobile Xray/V2Ray profiles and Cloudflare Worker
+
+The admin's **Mobile profile** page configures the app profile/template only.
+It does not create VLESS client accounts or inbounds; resellers create accounts
+from their own **My VLESS accounts** page and choose an active VLESS inbound.
 
 The admin page **Mobile profile** stores one default profile for linked mobile
 accounts. Select **SSH**, **Xray**, or **V2Ray**; for Xray/V2Ray paste a complete

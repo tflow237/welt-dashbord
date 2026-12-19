@@ -1,0 +1,94 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const paths = [
+  '../db/database',
+  '../config',
+  '../lib/audit',
+  '../lib/quota',
+  '../lib/xuiApi',
+  '../lib/xuiAccounts'
+].map((path) => require.resolve(path));
+const previousModules = paths.map((path) => require.cache[path]);
+const reseller = { id: 7, status: 'active', protocols: '["xui"]' };
+const inboundRows = [
+  { id: 12, protocol: 'vless', enable: true, remark: 'VLESS TLS', port: 443 },
+  { id: 13, protocol: 'trojan', enable: true, remark: 'Trojan', port: 8443 }
+];
+const createdClients = [];
+const savedAccounts = [];
+
+const mockModules = new Map([
+  [paths[0], {
+    prepare(sql) {
+      if (sql.includes('FROM resellers WHERE id = ?')) return { get: () => reseller };
+      if (sql.includes('SELECT id FROM xui_clients WHERE email =')) return { get: () => null };
+      if (sql.includes('SELECT * FROM xui_clients WHERE deleted = 0')) return { all: () => [] };
+      if (sql.includes('INSERT INTO xui_clients')) {
+        return {
+          run: (...values) => {
+            savedAccounts.push(values);
+            return { lastInsertRowid: savedAccounts.length };
+          }
+        };
+      }
+      if (sql.includes('SELECT * FROM xui_clients WHERE id = ?')) {
+        return { get: () => ({ id: savedAccounts.length, reseller_id: reseller.id }) };
+      }
+      return { get: () => null, all: () => [], run: () => ({}) };
+    },
+    transaction: (callback) => callback
+  }],
+  [paths[1], {
+    XUI_API_URL: 'http://127.0.0.1:2053/base',
+    XUI_API_TOKEN: 'test-token'
+  }],
+  [paths[2], { log: () => {} }],
+  [paths[3], { assertCanCreateClient: () => {} }],
+  [paths[4], {
+    createXuiApi: () => ({
+      isConfigured: true,
+      getConfigurationError: () => null,
+      listInbounds: async () => inboundRows,
+      listClients: async () => [],
+      createClient: async (payload) => createdClients.push(payload)
+    })
+  }]
+]);
+
+for (const [path, exports] of mockModules) {
+  require.cache[path] = { id: path, filename: path, loaded: true, exports };
+}
+
+const xuiAccounts = require('../lib/xuiAccounts');
+
+test('reseller VLESS creation uses the selected active VLESS inbound only', async () => {
+  await xuiAccounts.createClient(7, {
+    email: 'vless-client',
+    inboundIds: '12',
+    quotaGb: '5'
+  }, { type: 'reseller', name: 'reseller' });
+
+  assert.equal(createdClients.length, 1);
+  assert.deepEqual(createdClients[0].inboundIds, [12]);
+  assert.equal(createdClients[0].client.email, 'vless-client');
+  assert.match(createdClients[0].client.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.deepEqual(JSON.parse(savedAccounts[0][2]), [12]);
+
+  await assert.rejects(
+    xuiAccounts.createClient(7, {
+      email: 'trojan-client',
+      inboundIds: '13'
+    }, { type: 'reseller', name: 'reseller' }),
+    /inbound VLESS actif/
+  );
+  assert.equal(createdClients.length, 1);
+});
+
+test.after(() => {
+  delete require.cache[require.resolve('../lib/xuiAccounts')];
+  for (let index = 0; index < paths.length; index += 1) {
+    delete require.cache[paths[index]];
+    if (previousModules[index]) require.cache[paths[index]] = previousModules[index];
+  }
+});

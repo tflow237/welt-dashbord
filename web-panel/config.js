@@ -71,7 +71,7 @@ module.exports = {
     { key: 'ssh_tls', label: 'SSH TLS (Stunnel/HAProxy)' },
     { key: 'slowdns', label: 'SSH SlowDNS' },
     { key: 'zivpn', label: 'ZIVPN' },
-    { key: 'xui', label: '3x-ui Tunnels' }
+    { key: 'xui', label: 'VLESS accounts (3x-ui)' }
   ],
 
   // Bridge into the terminal panel (menu.sh) for admin-only system-level actions (protocol

@@ -234,8 +234,8 @@ async function createClient(resellerId, input, actor) {
   }
   const inbound = inbounds.find((item) => Number(item.id) === inboundIds[0]);
   const protocol = String(inbound.protocol || '').toLowerCase();
-  if (installationId && protocol !== 'vless') {
-    throw new Error('Pour lier l’application mobile, sélectionne un inbound VLESS.');
+  if (protocol !== 'vless') {
+    throw new Error('Choisis un inbound VLESS actif pour créer ce compte.');
   }
 
   await refreshUsage();
