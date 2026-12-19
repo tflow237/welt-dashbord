@@ -56,14 +56,13 @@
           <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false">
           <div class="server-stat-hint"><%= t('clients.mobile_id_hint') %></div>
           <label><%= t('xui.reseller.inbounds') %></label>
-          <div class="checkbox-row">
+          <select name="inboundIds" required>
+            <option value=""><%= t('xui.reseller.select_inbound') %></option>
             <% inbounds.forEach((inbound) => { %>
-              <label class="checkbox-pill">
-                <input type="checkbox" name="inboundIds" value="<%= inbound.id %>">
-                <%= inbound.remark || inbound.protocol %> :<%= inbound.port %>
-              </label>
+              <option value="<%= inbound.id %>"><%= inbound.remark || inbound.protocol %> :<%= inbound.port %></option>
             <% }) %>
-          </div>
+          </select>
+          <div class="server-stat-hint"><%= t('xui.reseller.one_inbound_hint') %></div>
           <label><%= t('xui.reseller.expiry') %></label>
           <input type="date" name="expiryDate">
           <button class="btn" type="submit"><%= t('xui.reseller.create') %></button>

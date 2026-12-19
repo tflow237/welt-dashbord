@@ -15,6 +15,7 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
     id: 3,
     reseller_id: 7,
     email: 'legacy-client',
+    inbound_ids_json: '[12]',
     quota_gb: 5,
     usage_gb: 0,
     last_up_bytes: 0,
@@ -65,19 +66,51 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
 
   const originalFetch = global.fetch;
   global.fetch = async (url, options) => {
-    if (String(url).endsWith('/panel/api/clients/list')) {
+    if (String(url).endsWith('/panel/api/inbounds/list')) {
       return new Response(JSON.stringify({
         success: true,
         obj: [{
-          email: account.email,
-          totalGB: 5,
-          enable: false,
-          traffic: { up: 1024, down: 2048 }
+          id: 12,
+          protocol: 'vless',
+          settings: JSON.stringify({
+            clients: [{
+              email: account.email,
+              id: 'legacy-uuid',
+              totalGB: 5,
+              enable: false
+            }]
+          }),
+          clientStats: [{
+            email: account.email,
+            uuid: 'legacy-uuid',
+            total: 5,
+            enable: false,
+            up: 1024,
+            down: 2048
+          }]
         }]
       }), { status: 200 });
     }
-    if (String(url).endsWith(`/panel/api/clients/update/${account.email}`)) {
-      remoteUpdates.push(JSON.parse(options.body));
+    if (String(url).endsWith('/panel/api/inbounds/get/12')) {
+      return new Response(JSON.stringify({
+        success: true,
+        obj: {
+          id: 12,
+          protocol: 'vless',
+          settings: JSON.stringify({
+            clients: [{
+              email: account.email,
+              id: 'legacy-uuid',
+              totalGB: 5,
+              enable: false
+            }]
+          })
+        }
+      }), { status: 200 });
+    }
+    if (String(url).endsWith('/panel/api/inbounds/updateClient/legacy-uuid')) {
+      const body = JSON.parse(options.body);
+      remoteUpdates.push(JSON.parse(body.settings).clients[0]);
       return new Response(JSON.stringify({ success: true, obj: null }), { status: 200 });
     }
     throw new Error(`Unexpected XUI request: ${url}`);
@@ -96,7 +129,12 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
 
   await xuiAccounts.refreshUsage({ force: true });
 
-  assert.deepEqual(remoteUpdates, [{ totalGB: 5 * (1024 ** 3), enable: true }]);
+  assert.deepEqual(remoteUpdates, [{
+    email: account.email,
+    id: 'legacy-uuid',
+    totalGB: 5 * (1024 ** 3),
+    enable: true
+  }]);
   assert.ok(writes.some(({ sql, args }) =>
     typeof sql === 'string' && sql.includes('SET usage_gb = ?') && args[3] === 'active'));
   assert.ok(writes.some(({ audit }) => audit && audit[2] === 'xui_quota_unit_repair'));

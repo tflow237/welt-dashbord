@@ -82,12 +82,15 @@ and TFLOW blocks deleting an inbound that is still assigned to managed reseller
 clients.
 
 To authorize a reseller, enable **3x-ui Tunnels** in that reseller's protocol
-permissions. They can then manage their own client records on active inbounds.
+permissions. They can then manage their own client records on active inbounds;
+each client must be assigned to exactly one inbound, as required by 3x-ui
+v2.9.3's client API.
 Each XUI client is tied to one reseller in TFLOW; other resellers cannot access
 it. XUI quotas are entered as whole GB; TFLOW converts them to the byte values
 expected by 3x-ui and repairs tracked accounts created by older TFLOW versions
 with the previous unit mismatch. Usage is sampled from the 3x-ui API,
-accumulated across traffic-counter resets, included in reseller quota
+using the native inbound client and traffic endpoints, accumulated across
+traffic-counter resets, included in reseller quota
 calculations, and checked by the existing two-minute enforcement cycle. Admins
 can also enable or disable inbounds without editing their protocol settings.
 Clients created directly in 3x-ui are not automatically assigned to a

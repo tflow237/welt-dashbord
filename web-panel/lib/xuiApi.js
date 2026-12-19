@@ -62,6 +62,28 @@ function normalizeBaseUrl(value) {
   return url;
 }
 
+function getInboundSettings(inbound) {
+  let settings = inbound && inbound.settings;
+  if (typeof settings === 'string') {
+    try {
+      settings = JSON.parse(settings);
+    } catch {
+      throw new Error(`Configuration JSON invalide pour l’inbound 3x-ui #${inbound.id}.`);
+    }
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error(`Configuration manquante pour l’inbound 3x-ui #${inbound && inbound.id}.`);
+  }
+  return settings;
+}
+
+function getClientPrimaryKey(client, protocol) {
+  if (protocol === 'trojan') return client.password;
+  if (protocol === 'shadowsocks') return client.email;
+  if (protocol === 'hysteria' || protocol === 'hysteria2') return client.auth;
+  return client.id;
+}
+
 function createXuiApi({
   baseUrl,
   token,
@@ -209,6 +231,104 @@ function createXuiApi({
     return data && Object.prototype.hasOwnProperty.call(data, 'obj') ? data.obj : data;
   }
 
+  async function listClients() {
+    const inbounds = await request('GET', 'inbounds/list');
+    if (!Array.isArray(inbounds)) throw new Error('Réponse 3x-ui invalide : liste des inbounds attendue.');
+
+    return inbounds.flatMap((inbound) => {
+      const settings = getInboundSettings(inbound);
+      const clientStats = Array.isArray(inbound.clientStats) ? inbound.clientStats : [];
+      const clients = Array.isArray(settings.clients) ? settings.clients : [];
+
+      return clients.map((client) => {
+        const stat = clientStats.find((item) =>
+          typeof item.email === 'string' &&
+          typeof client.email === 'string' &&
+          item.email.toLowerCase() === client.email.toLowerCase()
+        );
+        return {
+          ...client,
+          id: client.id || (stat && stat.uuid) || '',
+          uuid: (stat && stat.uuid) || client.id || '',
+          inboundId: Number(inbound.id),
+          enable: stat && typeof stat.enable === 'boolean' ? stat.enable : Boolean(client.enable),
+          totalGB: client.totalGB ?? (stat && stat.total) ?? 0,
+          expiryTime: client.expiryTime ?? (stat && stat.expiryTime) ?? 0,
+          traffic: {
+            up: Number(stat && stat.up) || 0,
+            down: Number(stat && stat.down) || 0
+          }
+        };
+      });
+    });
+  }
+
+  async function createClient({ client, inboundIds }) {
+    const ids = [].concat(inboundIds || []).map(Number);
+    if (ids.length !== 1 || !Number.isSafeInteger(ids[0]) || ids[0] < 1) {
+      throw new Error('3x-ui v2.9.3 exige un seul inbound par compte client.');
+    }
+    return request('POST', 'inbounds/addClient', {
+      id: ids[0],
+      settings: JSON.stringify({ clients: [client] })
+    });
+  }
+
+  async function updateClient(email, inboundIds, patch) {
+    const ids = [].concat(inboundIds || []).map(Number);
+    if (!ids.length || ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+      throw new Error('Inbound(s) invalide(s) pour la mise à jour du client 3x-ui.');
+    }
+
+    let updated = false;
+    for (const id of ids) {
+      const inbound = await request('GET', `inbounds/get/${encodeURIComponent(id)}`);
+      const settings = getInboundSettings(inbound);
+      const clients = Array.isArray(settings.clients) ? settings.clients : [];
+      const client = clients.find((item) =>
+        typeof item.email === 'string' && item.email.toLowerCase() === String(email).toLowerCase()
+      );
+      if (!client) continue;
+
+      const clientId = getClientPrimaryKey(client, String(inbound.protocol || '').toLowerCase());
+      if (typeof clientId !== 'string' || !clientId) {
+        throw new Error(`Identifiant API absent pour le client 3x-ui "${email}".`);
+      }
+      await request('POST', `inbounds/updateClient/${encodeURIComponent(clientId)}`, {
+        id: Number(inbound.id),
+        settings: JSON.stringify({ clients: [{ ...client, ...patch }] })
+      });
+      updated = true;
+    }
+    if (!updated) throw new Error(`Client 3x-ui introuvable : ${email}.`);
+  }
+
+  async function deleteClient(email, inboundIds) {
+    const ids = [].concat(inboundIds || []).map(Number);
+    if (!ids.length || ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+      throw new Error('Inbound(s) invalide(s) pour la suppression du client 3x-ui.');
+    }
+
+    let deleted = false;
+    for (const id of ids) {
+      const inbound = await request('GET', `inbounds/get/${encodeURIComponent(id)}`);
+      const settings = getInboundSettings(inbound);
+      const clients = Array.isArray(settings.clients) ? settings.clients : [];
+      const client = clients.find((item) =>
+        typeof item.email === 'string' && item.email.toLowerCase() === String(email).toLowerCase()
+      );
+      if (!client) continue;
+
+      const clientId = getClientPrimaryKey(client, String(inbound.protocol || '').toLowerCase());
+      if (typeof clientId !== 'string' || !clientId) {
+        throw new Error(`Identifiant API absent pour le client 3x-ui "${email}".`);
+      }
+      await request('POST', `inbounds/${encodeURIComponent(id)}/delClient/${encodeURIComponent(clientId)}`);
+      deleted = true;
+    }
+    if (!deleted) throw new Error(`Client 3x-ui introuvable : ${email}.`);
+  }
+
   return {
     isConfigured: Boolean(parsedBaseUrl && (token || (username && password))),
     getConfigurationError: () => configError,
@@ -218,10 +338,10 @@ function createXuiApi({
     updateInbound: (id, inbound) => request('POST', `inbounds/update/${encodeURIComponent(id)}`, inbound),
     deleteInbound: (id) => request('POST', `inbounds/del/${encodeURIComponent(id)}`),
     setInboundEnabled: (id, enabled) => request('POST', `inbounds/setEnable/${encodeURIComponent(id)}`, { enable: enabled }),
-    listClients: () => request('GET', 'clients/list'),
-    createClient: (payload) => request('POST', 'clients/add', payload),
-    updateClient: (email, patch) => request('POST', `clients/update/${encodeURIComponent(email)}`, patch),
-    deleteClient: (email) => request('POST', `clients/del/${encodeURIComponent(email)}`),
+    listClients,
+    createClient,
+    updateClient,
+    deleteClient,
     getClientLinks: (email) => request('GET', `clients/links/${encodeURIComponent(email)}`)
   };
 }

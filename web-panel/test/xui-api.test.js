@@ -99,3 +99,98 @@ test('XUI API uses the supported inbound enable endpoint', async () => {
   assert.equal(captured.url, 'http://localhost:2053/panel/api/inbounds/setEnable/12');
   assert.deepEqual(JSON.parse(captured.options.body), { enable: false });
 });
+
+test('XUI API reads clients and traffic from the inbound list endpoint', async () => {
+  const api = createXuiApi({
+    baseUrl: 'http://localhost:2053/',
+    token: 'test-token',
+    fetchImpl: async (url) => {
+      assert.equal(String(url), 'http://localhost:2053/panel/api/inbounds/list');
+      return new Response(JSON.stringify({
+        success: true,
+        obj: [{
+          id: 12,
+          protocol: 'vless',
+          settings: JSON.stringify({
+            clients: [{ email: 'client@example.test', id: 'client-uuid', totalGB: 5000, enable: true }]
+          }),
+          clientStats: [{
+            email: 'client@example.test',
+            uuid: 'client-uuid',
+            enable: true,
+            total: 5000,
+            up: 100,
+            down: 200
+          }]
+        }]
+      }), { status: 200 });
+    }
+  });
+
+  assert.deepEqual(await api.listClients(), [{
+    email: 'client@example.test',
+    id: 'client-uuid',
+    totalGB: 5000,
+    enable: true,
+    uuid: 'client-uuid',
+    inboundId: 12,
+    expiryTime: 0,
+    traffic: { up: 100, down: 200 }
+  }]);
+});
+
+test('XUI API creates clients through the native inbound endpoint', async () => {
+  let captured;
+  const api = createXuiApi({
+    baseUrl: 'http://localhost:2053/base',
+    token: 'test-token',
+    fetchImpl: async (url, options) => {
+      captured = { url: String(url), options };
+      return new Response(JSON.stringify({ success: true, obj: null }), { status: 200 });
+    }
+  });
+  const client = { email: 'client@example.test', id: 'client-uuid', enable: true };
+
+  await api.createClient({ client, inboundIds: [12] });
+
+  assert.equal(captured.url, 'http://localhost:2053/base/panel/api/inbounds/addClient');
+  assert.deepEqual(JSON.parse(captured.options.body), {
+    id: 12,
+    settings: JSON.stringify({ clients: [client] })
+  });
+  await assert.rejects(api.createClient({ client, inboundIds: [12, 13] }), /un seul inbound/);
+});
+
+test('XUI API updates and deletes clients through their inbound-specific endpoints', async () => {
+  const calls = [];
+  const inbound = {
+    id: 12,
+    protocol: 'vless',
+    settings: JSON.stringify({
+      clients: [{ email: 'client@example.test', id: 'client-uuid', enable: true }]
+    })
+  };
+  const api = createXuiApi({
+    baseUrl: 'http://localhost:2053/',
+    token: 'test-token',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      if (String(url).endsWith('/inbounds/get/12')) {
+        return new Response(JSON.stringify({ success: true, obj: inbound }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ success: true, obj: null }), { status: 200 });
+    }
+  });
+
+  await api.updateClient('client@example.test', [12], { enable: false });
+  await api.deleteClient('client@example.test', [12]);
+
+  const update = calls.find((call) => call.url.endsWith('/inbounds/updateClient/client-uuid'));
+  assert.deepEqual(JSON.parse(update.options.body), {
+    id: 12,
+    settings: JSON.stringify({
+      clients: [{ email: 'client@example.test', id: 'client-uuid', enable: false }]
+    })
+  });
+  assert.ok(calls.some((call) => call.url.endsWith('/inbounds/12/delClient/client-uuid')));
+});

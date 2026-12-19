@@ -1,16 +1,17 @@
 <div class="panel">
   <div class="panel-head"><h2><%= t('clients.create_title') %></h2></div>
 
-  <% if (allowedProtocols.length === 0) { %>
-    <div class="empty-state"><%= t('clients.no_protocols') %></div>
+  <% const clientProtocols = allowedProtocols.filter(p => p.key !== 'xui'); %>
+  <% if (clientProtocols.length === 0) { %>
+    <div class="empty-state"><%= allowedProtocols.some(p => p.key === 'xui') ? t('clients.xui_only') : t('clients.no_protocols') %></div>
   <% } else { %>
   <form method="POST" action="<%= createAction %>">
     <label><%= t('clients.account_type') %></label>
     <select name="type" id="client-type-select" onchange="toggleClientFields()">
-      <% if (allowedProtocols.some(p => p.key.startsWith('ssh') || p.key === 'slowdns')) { %>
+      <% if (clientProtocols.some(p => p.key.startsWith('ssh') || p.key === 'slowdns')) { %>
         <option value="ssh">SSH (WS / UDP / TLS / SlowDNS)</option>
       <% } %>
-      <% if (allowedProtocols.some(p => p.key === 'zivpn')) { %>
+      <% if (clientProtocols.some(p => p.key === 'zivpn')) { %>
         <option value="zivpn">ZiVPN</option>
       <% } %>
     </select>
@@ -28,7 +29,7 @@
       </div>
       <label><%= t('clients.protocols_for_account') %></label>
       <div class="checkbox-row">
-        <% allowedProtocols.filter(p => p.key !== 'zivpn' && p.key !== 'xui').forEach(p => { %>
+        <% clientProtocols.filter(p => p.key !== 'zivpn').forEach(p => { %>
           <label class="checkbox-pill"><input type="checkbox" name="protocols" value="<%= p.key %>" checked> <%= p.label %></label>
         <% }) %>
       </div>

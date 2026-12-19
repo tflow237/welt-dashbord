@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const db = require('../db/database');
 const config = require('../config');
 const quota = require('./quota');
@@ -119,7 +120,7 @@ async function refreshUsage({ force = false } = {}) {
 
       const patch = { totalGB: quotaGbToBytes(account.quota_gb) };
       if (status !== account.status) patch.enable = status === 'active';
-      await api.updateClient(account.email, patch);
+      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), patch);
       if (status !== account.status) {
         db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
       }
@@ -187,6 +188,9 @@ function parseInboundIds(input) {
   if (!ids.length || ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
     throw new Error('Sélectionne au moins un inbound XUI valide.');
   }
+  if (ids.length !== 1) {
+    throw new Error('Sélectionne un seul inbound par compte : 3x-ui v2.9.3 impose un identifiant client unique.');
+  }
   return ids;
 }
 
@@ -228,6 +232,11 @@ async function createClient(resellerId, input, actor) {
   if (inboundIds.some((id) => !enabledIds.has(id))) {
     throw new Error('Un inbound sélectionné est introuvable ou désactivé dans 3x-ui.');
   }
+  const inbound = inbounds.find((item) => Number(item.id) === inboundIds[0]);
+  const protocol = String(inbound.protocol || '').toLowerCase();
+  if (installationId && protocol !== 'vless') {
+    throw new Error('Pour lier l’application mobile, sélectionne un inbound VLESS.');
+  }
 
   await refreshUsage();
   quota.assertCanCreateClient(reseller, {
@@ -236,16 +245,19 @@ async function createClient(resellerId, input, actor) {
     type: 'xui'
   });
 
-  await api.createClient({
-    client: {
-      email,
-      enable: true,
-      totalGB: quotaGbToBytes(quotaGb),
-      expiryTime: expiry.timestamp,
-      limitIp: 0
-    },
-    inboundIds
-  });
+  const clientCredential = randomUUID();
+  const client = {
+    email,
+    enable: true,
+    totalGB: quotaGbToBytes(quotaGb),
+    expiryTime: expiry.timestamp,
+    limitIp: 0
+  };
+  if (protocol === 'trojan' || protocol === 'shadowsocks') client.password = clientCredential;
+  else if (protocol === 'hysteria' || protocol === 'hysteria2') client.auth = clientCredential;
+  else client.id = clientCredential;
+
+  await api.createClient({ client, inboundIds });
 
   try {
     const result = db.prepare(`
@@ -257,7 +269,7 @@ async function createClient(resellerId, input, actor) {
     return db.prepare('SELECT * FROM xui_clients WHERE id = ?').get(result.lastInsertRowid);
   } catch (error) {
     try {
-      await api.deleteClient(email);
+      await api.deleteClient(email, inboundIds);
     } catch (cleanupError) {
       throw new Error(`Le compte a été créé dans 3x-ui mais son enregistrement TFLOW a échoué; suppression distante impossible : ${cleanupError.message}`);
     }
@@ -300,7 +312,7 @@ async function editClient(accountId, resellerId, input, actor) {
   if (expiredByQuota || expiredByDate) status = 'locked_expired';
   const enable = status === 'active';
 
-  await api.updateClient(account.email, {
+  await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), {
     totalGB: quotaGbToBytes(quotaGb),
     expiryTime: expiry.timestamp,
     enable
@@ -333,7 +345,7 @@ async function setClientEnabled(accountId, resellerId, enabled, actor) {
     status = 'locked_manual';
   }
 
-  await api.updateClient(account.email, { enable: Boolean(enabled) });
+  await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: Boolean(enabled) });
   db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
   audit.log(actor.type, actor.name, enabled ? 'xui_client_unlock' : 'xui_client_lock',
     `${enabled ? 'Réactivation' : 'Verrouillage'} du compte XUI "${account.email}"`, reseller.id);
@@ -345,7 +357,9 @@ async function deleteClient(accountId, resellerId, actor) {
     assertConfigured();
     await refreshUsage();
     account = getAccount(accountId, resellerId);
-    if (account.status !== 'missing_remote') await api.deleteClient(account.email);
+    if (account.status !== 'missing_remote') {
+      await api.deleteClient(account.email, JSON.parse(account.inbound_ids_json));
+    }
   }
   const usageGb = Number(account.usage_gb) || 0;
   const bankAndDelete = db.transaction(() => {
@@ -418,14 +432,14 @@ async function syncResellerStatus(resellerId, newStatus, actor) {
   for (const account of accounts) {
     if (newStatus !== 'active') {
       if (account.status === 'missing_remote') continue;
-      await api.updateClient(account.email, { enable: false });
+      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
       db.prepare("UPDATE xui_clients SET status = 'locked_reseller' WHERE id = ?").run(account.id);
     } else {
       const expiredByDate = account.expiry_date && account.expiry_date < new Date().toISOString().slice(0, 10);
       const expiredByQuota = account.quota_gb != null && Number(account.usage_gb) >= account.quota_gb;
       const status = expiredByDate || expiredByQuota ? 'locked_expired' : 'active';
       if (account.status === 'missing_remote') continue;
-      await api.updateClient(account.email, { enable: status === 'active' });
+      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: status === 'active' });
       db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
     }
   }
@@ -445,7 +459,7 @@ async function runEnforcement() {
 
     if (reseller.status !== 'active') {
       if (account.status !== 'locked_reseller') {
-        await api.updateClient(account.email, { enable: false });
+        await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
         db.prepare("UPDATE xui_clients SET status = 'locked_reseller' WHERE id = ?").run(account.id);
       }
       continue;
@@ -455,7 +469,7 @@ async function runEnforcement() {
       const expiredByDate = account.expiry_date && account.expiry_date < today;
       const expiredByQuota = account.quota_gb != null && Number(account.usage_gb) >= account.quota_gb;
       const status = expiredByDate || expiredByQuota ? 'locked_expired' : 'active';
-      await api.updateClient(account.email, { enable: status === 'active' });
+      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: status === 'active' });
       db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
       continue;
     }
@@ -463,7 +477,7 @@ async function runEnforcement() {
     const expiredByDate = account.expiry_date && account.expiry_date < today;
     const expiredByQuota = account.quota_gb != null && Number(account.usage_gb) >= account.quota_gb;
     if (account.status === 'active' && (expiredByDate || expiredByQuota)) {
-      await api.updateClient(account.email, { enable: false });
+      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
       db.prepare("UPDATE xui_clients SET status = 'locked_expired' WHERE id = ?").run(account.id);
       audit.log('system', 'système (XUI)', 'xui_client_expire',
         `Compte XUI "${account.email}" suspendu (${expiredByDate ? 'expiration' : 'quota atteint'})`, account.reseller_id);
@@ -475,7 +489,9 @@ async function deleteAllForReseller(resellerId) {
   const accounts = db.prepare('SELECT * FROM xui_clients WHERE reseller_id = ? AND deleted = 0').all(resellerId);
   if (accounts.some((account) => account.status !== 'missing_remote')) assertConfigured();
   for (const account of accounts) {
-    if (account.status !== 'missing_remote') await api.deleteClient(account.email);
+    if (account.status !== 'missing_remote') {
+      await api.deleteClient(account.email, JSON.parse(account.inbound_ids_json));
+    }
   }
   db.prepare('DELETE FROM xui_clients WHERE reseller_id = ?').run(resellerId);
 }
