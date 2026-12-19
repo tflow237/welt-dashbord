@@ -36,14 +36,28 @@ npx wrangler secret put WORKER_SHARED_SECRET
 npm run deploy
 ```
 
-Set `PANEL_API_ORIGIN` to the HTTPS origin of the VPS panel. Generate a long
+Set `PANEL_API_ORIGIN` to the HTTPS origin of the VPS panel. For the TFLOW
+installation on port 2045, use `https://welt.tflow237.site:2045` (no trailing
+path). Generate a long
 random `WORKER_SHARED_SECRET` once and configure the same value in the VPS
 service environment. The Worker refuses HTTP origins and does not provide
 fallback upstreams.
 
+From the Worker project directory, set the panel origin with:
+
+```sh
+npx wrangler secret put PANEL_API_ORIGIN
+```
+
+When Wrangler prompts for the value, enter `https://welt.tflow237.site:2045`.
+Do not set this as `TFLOW_MOBILE_WORKER_URL`; that Android setting must be the
+public HTTPS URL of the deployed Worker.
+
 The deployment creates a `workers.dev` endpoint unless a custom Worker route is
 configured in Cloudflare. Configure the Android app with that public Worker
 URL only after the VPS API and its signing/encryption keys have been set up.
+The panel origin is not the Android Worker URL: the app connects to the Worker,
+and the Worker forwards requests to `PANEL_API_ORIGIN`.
 
 ## VPS and Android keys
 
@@ -99,9 +113,12 @@ See the web-panel README for the full port coexistence procedure.
 Restart the VPS panel after setting its mobile environment variables, including
 the request-decryption key file.
 In **Admin → Mobile profile**, select SSH, Xray, or V2Ray and save the matching
-profile. For Xray/V2Ray, paste a complete client JSON configuration containing
-at least one VLESS user; the configured VLESS IDs are replaced on the VPS with
-the UUID of the TFLOW-managed 3x-ui client linked to that app installation.
+profile. For Xray/V2Ray, paste a complete client JSON configuration or a
+`vless://` template containing at least one VLESS user; the configured VLESS
+IDs are replaced on the VPS with the UUID of the TFLOW-managed 3x-ui client
+linked to that app installation. The Android app also accepts `vless://` links
+directly in its manual Xray/V2Ray configuration editor. Reality `pbk` values are
+part of each VLESS link/configuration; the Worker does not need them.
 The app receives that XUI client's status and quota. For SSH profiles, link the
 installation ID to an SSH client instead. No SSH server or credentials are
 needed for Xray/V2Ray profiles. Legacy profiles default to SSH. Do not use
