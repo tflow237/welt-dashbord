@@ -94,21 +94,120 @@ function validateTemplate(template) {
     if (!normalized.CoreConfig.trim() || normalized.CoreConfig.length > 24 * 1024) {
       throw new Error('CoreConfig est vide ou dépasse 24 Ko.');
     }
-    let coreConfig;
-    try {
-      coreConfig = JSON.parse(normalized.CoreConfig);
-    } catch {
-      throw new Error('CoreConfig doit être un JSON valide.');
-    }
+    const coreConfig = parseCoreConfigTemplate(normalized.CoreConfig);
     if (!coreConfig || typeof coreConfig !== 'object' || Array.isArray(coreConfig)
       || !Array.isArray(coreConfig.outbounds) || coreConfig.outbounds.length === 0) {
-      throw new Error('CoreConfig doit contenir au moins un outbound.');
+      throw new Error('La configuration doit contenir au moins un outbound.');
     }
     if (!hasVlessUser(coreConfig)) {
-      throw new Error('CoreConfig doit contenir un utilisateur VLESS dont l’ID sera fourni par le compte 3x-ui associé.');
+      throw new Error('La configuration doit contenir un utilisateur VLESS dont l’ID sera fourni par le compte 3x-ui associé.');
     }
   }
   return JSON.parse(JSON.stringify(normalized));
+}
+
+function parseCoreConfigTemplate(value) {
+  if (/^vless:\/\//i.test(value.trim())) return vlessLinkToCoreConfig(value.trim());
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new Error('CoreConfig doit être un JSON valide ou une URL vless://.');
+  }
+}
+
+function vlessLinkToCoreConfig(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('URL VLESS invalide.');
+  }
+  if (url.protocol !== 'vless:' || url.password || !url.hostname) {
+    throw new Error('URL VLESS invalide : vérifie le protocole et le serveur.');
+  }
+  let userId;
+  try {
+    userId = decodeURIComponent(url.username);
+  } catch {
+    throw new Error('URL VLESS invalide : identifiant client mal encodé.');
+  }
+  if (!userId || userId.length > 128) {
+    throw new Error('URL VLESS invalide : identifiant client manquant ou trop long.');
+  }
+  const port = Number(url.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('URL VLESS invalide : le port du serveur est requis.');
+  }
+
+  const params = url.searchParams;
+  const network = (params.get('type') || 'tcp').toLowerCase();
+  if (!['tcp', 'ws', 'grpc', 'h2', 'http'].includes(network)) {
+    throw new Error(`Réseau VLESS non pris en charge : ${network}.`);
+  }
+  const security = (params.get('security') || 'none').toLowerCase();
+  if (!['none', 'tls', 'reality'].includes(security)) {
+    throw new Error(`Sécurité VLESS non prise en charge : ${security}.`);
+  }
+
+  const user = {
+    id: userId,
+    encryption: params.get('encryption') || 'none',
+    level: 0
+  };
+  const flow = params.get('flow');
+  if (flow) user.flow = flow;
+  const streamSettings = { network: network === 'h2' ? 'http' : network, security };
+  if (network === 'ws') {
+    const wsSettings = { path: params.get('path') || '/' };
+    const host = params.get('host');
+    if (host) wsSettings.headers = { Host: host };
+    streamSettings.wsSettings = wsSettings;
+  } else if (network === 'grpc') {
+    streamSettings.grpcSettings = {
+      serviceName: params.get('serviceName') || (params.get('path') || '').replace(/^\/+/, '')
+    };
+  } else if (network === 'h2' || network === 'http') {
+    const httpSettings = { path: params.get('path') || '/' };
+    const hosts = (params.get('host') || '').split(',').map((host) => host.trim()).filter(Boolean);
+    if (hosts.length) httpSettings.host = hosts;
+    streamSettings.httpSettings = httpSettings;
+  }
+
+  const serverName = params.get('sni') || '';
+  const fingerprint = params.get('fp') || '';
+  if (security === 'tls') {
+    const tlsSettings = {};
+    if (serverName) tlsSettings.serverName = serverName;
+    if (fingerprint) tlsSettings.fingerprint = fingerprint;
+    const insecure = params.get('allowInsecure') || params.get('insecure');
+    if (insecure != null) tlsSettings.allowInsecure = ['1', 'true'].includes(insecure.toLowerCase());
+    const alpn = params.get('alpn');
+    if (alpn) tlsSettings.alpn = alpn.split(',').map((item) => item.trim()).filter(Boolean);
+    streamSettings.tlsSettings = tlsSettings;
+  } else if (security === 'reality') {
+    const realitySettings = {};
+    if (serverName) realitySettings.serverName = serverName;
+    if (fingerprint) realitySettings.fingerprint = fingerprint;
+    if (params.get('pbk')) realitySettings.publicKey = params.get('pbk');
+    if (params.get('sid')) realitySettings.shortId = params.get('sid');
+    if (params.get('spx')) realitySettings.spiderX = params.get('spx');
+    streamSettings.realitySettings = realitySettings;
+  }
+
+  return {
+    outbounds: [{
+      tag: 'proxy',
+      protocol: 'vless',
+      settings: {
+        vnext: [{
+          address: url.hostname,
+          port,
+          users: [user]
+        }]
+      },
+      streamSettings
+    }]
+  };
 }
 
 function hasVlessUser(coreConfig) {
@@ -126,7 +225,7 @@ function bindXuiClientUuid(coreConfigText, clientUuid) {
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientUuid)) {
     throw new Error('3x-ui n’a pas fourni un UUID client valide.');
   }
-  const coreConfig = JSON.parse(coreConfigText);
+  const coreConfig = parseCoreConfigTemplate(coreConfigText);
   let bound = 0;
   for (const outbound of coreConfig.outbounds) {
     if (outbound.protocol !== 'vless'
@@ -280,5 +379,7 @@ module.exports = {
   isStorageKeyConfigured,
   defaultTemplate,
   createTemplateFromForm,
-  bindXuiClientUuid
+  bindXuiClientUuid,
+  parseCoreConfigTemplate,
+  vlessLinkToCoreConfig
 };

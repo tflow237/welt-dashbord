@@ -159,9 +159,7 @@ function getResellerImportPreview() {
           group.inboundIds.push(inboundId);
         }
         try {
-          if (validateEmail(client.email) !== client.email) {
-            throw new Error('Identifiant XUI invalide : espaces superflus détectés.');
-          }
+          validateImportedClientId(client.email);
         } catch (error) {
           group.errors.push(error.message);
         }
@@ -260,6 +258,7 @@ function getResellerImportPreview() {
           }
         }
 
+        group.errors = [...new Set(group.errors)];
         return {
           ...group,
           clientSummaries,
@@ -284,6 +283,9 @@ async function importResellersByComment(comments, actor) {
   const selectedGroups = selected.map((username) => byUsername.get(username));
   if (selectedGroups.some((group) => !group)) {
     throw new Error('La liste des commentaires a changé depuis l’aperçu. Recharge la prévisualisation.');
+  }
+  if (new Set(selected.map((username) => username.toLowerCase())).size !== selected.length) {
+    throw new Error('Les commentaires sélectionnés ne diffèrent que par la casse. Importe-les séparément pour éviter deux noms de revendeur ambigus.');
   }
   const invalid = selectedGroups.find((group) => !group.canImport);
   if (invalid) {
@@ -492,12 +494,20 @@ function parseInboundIds(input) {
   return ids;
 }
 
-function validateEmail(value) {
-  const email = String(value || '').trim();
-  if (!/^[A-Za-z0-9._@+-]{1,64}$/.test(email)) {
-    throw new Error('Identifiant XUI invalide (64 caractères maximum, sans espace).');
+function validateImportedClientId(value) {
+  if (typeof value !== 'string' || !value.trim()
+    || Array.from(value).length > 255 || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error('Identifiant client 3x-ui invalide (1 à 255 caractères imprimables requis).');
   }
-  return email;
+  return value;
+}
+
+function validateClientName(value) {
+  const name = String(value || '').trim();
+  if (!name || Array.from(name).length > 128 || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new Error('Le nom du client doit contenir de 1 à 128 caractères imprimables.');
+  }
+  return name;
 }
 
 function assertResellerCanUseXui(reseller) {
@@ -514,7 +524,7 @@ async function createClient(resellerId, input, actor) {
   assertConfigured();
   const reseller = getReseller(resellerId);
   assertResellerCanUseXui(reseller);
-  const email = validateEmail(input.email);
+  const email = validateClientName(input.name === undefined ? input.email : input.name);
   const quotaGb = parseQuotaGb(input.quotaGb);
   const expiry = parseExpiryDate(input.expiryDate);
   const inboundIds = parseInboundIds(input.inboundIds);

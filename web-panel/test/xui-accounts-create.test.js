@@ -69,14 +69,14 @@ const xuiAccounts = require('../lib/xuiAccounts');
 
 test('reseller VLESS creation uses the selected active VLESS inbound only', async () => {
   await xuiAccounts.createClient(7, {
-    email: 'vless-client',
+    name: 'Important Client 2026',
     inboundIds: '12',
     quotaGb: '5'
   }, { type: 'reseller', name: 'reseller' });
 
   assert.equal(createdClients.length, 1);
   assert.deepEqual(createdClients[0].inboundIds, [12]);
-  assert.equal(createdClients[0].client.email, 'vless-client');
+  assert.equal(createdClients[0].client.email, 'Important Client 2026');
   assert.match(createdClients[0].client.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.deepEqual(JSON.parse(savedAccounts[0][2]), [12]);
 

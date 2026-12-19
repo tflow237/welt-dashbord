@@ -123,6 +123,31 @@ test('mobile profile form accepts a valid Xray or V2Ray configuration without an
   assert.equal(JSON.parse(template.CoreConfig).outbounds[0].protocol, 'vless');
 });
 
+test('mobile V2Ray profile converts the supplied VLESS WebSocket URI and binds the account UUID', () => {
+  const uri = 'vless://__ID__@static.com:443?path=%2Fsatishwpawar&security=tls&encryption=none&insecure=0&host=satishwp-890776603489.europe-west1.run.app&fp=chrome&type=ws&allowInsecure=0&sni=static.com#237';
+  const template = mobileProfileStore.createTemplateFromForm({
+    Engine: 'v2ray',
+    CoreConfig: uri
+  });
+  assert.equal(template.CoreConfig, uri);
+
+  const config = JSON.parse(mobileProfileStore.bindXuiClientUuid(
+    template.CoreConfig,
+    '72e392eb-c454-4b14-bb53-bdba943d94f7'
+  ));
+  const outbound = config.outbounds[0];
+  assert.equal(outbound.protocol, 'vless');
+  assert.equal(outbound.settings.vnext[0].address, 'static.com');
+  assert.equal(outbound.settings.vnext[0].port, 443);
+  assert.equal(outbound.settings.vnext[0].users[0].id, '72e392eb-c454-4b14-bb53-bdba943d94f7');
+  assert.equal(outbound.streamSettings.network, 'ws');
+  assert.equal(outbound.streamSettings.wsSettings.path, '/satishwpawar');
+  assert.equal(outbound.streamSettings.wsSettings.headers.Host, 'satishwp-890776603489.europe-west1.run.app');
+  assert.equal(outbound.streamSettings.tlsSettings.serverName, 'static.com');
+  assert.equal(outbound.streamSettings.tlsSettings.fingerprint, 'chrome');
+  assert.equal(outbound.streamSettings.tlsSettings.allowInsecure, false);
+});
+
 test('mobile VLESS profile uses the UUID of its linked XUI client', () => {
   const config = JSON.stringify({
     outbounds: [{

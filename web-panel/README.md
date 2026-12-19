@@ -83,7 +83,9 @@ clients.
 
 To authorize a reseller, enable **VLESS accounts (3x-ui)** in that reseller's protocol
 permissions. The reseller's **My VLESS accounts** page lists active VLESS
-inbounds and creates accounts directly on the selected inbound; the admin-only
+inbounds and creates accounts directly on the selected inbound. The reseller
+enters a client name; TFLOW generates the VLESS UUID automatically. The page
+also shows each managed client's quota and current usage. The admin-only
 tunnel page remains for managing inbound configuration. Each client is assigned
 to exactly one inbound, as required by 3x-ui v2.9.3's client API. Each account
 is tied to one reseller in TFLOW; other resellers cannot access it. Quotas are
@@ -94,8 +96,10 @@ using the native inbound client and traffic endpoints, accumulated across
 traffic-counter resets, included in reseller quota
 calculations, and checked by the existing two-minute enforcement cycle. Admins
 can also enable or disable inbounds without editing their protocol settings.
-Clients created directly in 3x-ui are not automatically assigned to a
-reseller in TFLOW.
+Clients created directly in 3x-ui can be assigned from **Tunnels 3x-ui** using
+the admin's comment-group preview and explicit import confirmation. The comment
+is used as the reseller name; imported client identifiers, quotas, usage, expiry,
+and inbound assignments are preserved.
 
 ## Mobile Xray/V2Ray profiles and Cloudflare Worker
 
@@ -103,11 +107,14 @@ The admin's **Mobile profile** page configures the app profile/template only.
 It does not create VLESS client accounts or inbounds; resellers create accounts
 from their own **My VLESS accounts** page and choose an active VLESS inbound.
 
-The admin page **Mobile profile** stores one default profile for linked mobile
-accounts. Select **SSH**, **Xray**, or **V2Ray**; for Xray/V2Ray paste a complete
-client JSON configuration with at least one outbound. SSH credentials are only
-added to SSH profiles. The Android app uses the bundled Xray Core runtime for
-both Xray and V2Ray-compatible JSON.
+The admin page **Mobile profile** stores separate SSH, Xray, and V2Ray profiles
+for linked mobile accounts. Select **SSH**, **Xray**, or **V2Ray**; for
+Xray/V2Ray paste a complete client JSON configuration with at least one outbound
+or a `vless://__ID__@...` link. TFLOW converts supported VLESS links (including
+WebSocket, TLS, and Reality settings) into Core JSON and replaces the user ID
+with the linked account's UUID before sending it to the app. SSH credentials are
+only added to SSH profiles. The Android app uses the bundled Xray Core runtime
+for both Xray and V2Ray-compatible JSON.
 
 The Cloudflare Worker is an HTTPS gateway, not the VPN server. It forwards the
 encrypted profile envelope between the app and the VPS without reading the

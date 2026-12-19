@@ -158,6 +158,83 @@ test('import preview blocks clients assigned to invalid or disabled inbounds', a
   assert.match(group.errors.join(' '), /inbound absent, désactivé ou non-VLESS/);
 });
 
+test('import preview keeps long client IDs and spaces from existing 3x-ui accounts', async () => {
+  const importedId = `Important Client ${'x'.repeat(90)}`;
+  api.listInbounds = async () => [
+    { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }
+  ];
+  api.listClients = async () => [
+    {
+      email: importedId,
+      uuid: validUuid,
+      protocol: 'vless',
+      inboundId: 12,
+      comment: 'LongIdOwner',
+      totalGB: 5 * (1024 ** 3),
+      traffic: { up: 0, down: 0 }
+    }
+  ];
+
+  const [group] = await xuiAccounts.getResellerImportPreview();
+  assert.equal(group.canImport, true);
+  assert.equal(group.clientSummaries[0].email, importedId);
+  assert.equal(group.clientSummaries[0].state, 'À importer');
+  await xuiAccounts.importResellersByComment(['LongIdOwner'], { type: 'admin', name: 'admin' });
+  assert.equal(clientRows.find((client) => client.email === importedId).email, importedId);
+});
+
+test('confirmed import assigns all 88 existing clients and their quotas to one reseller', async () => {
+  const clients = Array.from({ length: 88 }, (_, index) => ({
+    email: `Important User ${index + 1} ${'x'.repeat(70)}`,
+    uuid: validUuid,
+    protocol: 'vless',
+    inboundId: 12,
+    comment: 'Important Reseller 88',
+    totalGB: 5 * (1024 ** 3),
+    expiryTime: 0,
+    enable: true,
+    traffic: { up: 0, down: 0 }
+  }));
+  api.listInbounds = async () => [
+    { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }
+  ];
+  api.listClients = async () => clients;
+
+  const [preview] = await xuiAccounts.getResellerImportPreview();
+  assert.equal(preview.clients.length, 88);
+  assert.equal(preview.newClientCount, 88);
+  assert.equal(preview.canImport, true);
+
+  const result = await xuiAccounts.importResellersByComment(
+    ['Important Reseller 88'],
+    { type: 'admin', name: 'admin' }
+  );
+  assert.deepEqual(result, { importedResellers: 1, importedClients: 88 });
+  const reseller = resellerRows.find((row) => row.username === 'Important Reseller 88');
+  assert.equal(reseller.max_users, 88);
+  assert.equal(reseller.data_quota_gb, 440);
+  assert.equal(clientRows.filter((client) => client.reseller_id === reseller.id).length, 88);
+});
+
+test('import requires case-insensitive reseller name collisions to be selected separately', async () => {
+  api.listInbounds = async () => [
+    { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }
+  ];
+  api.listClients = async () => ['Fabrice', 'fabrice'].map((comment, index) => ({
+    email: `client-${index}`,
+    uuid: validUuid,
+    protocol: 'vless',
+    inboundId: 12,
+    comment,
+    totalGB: 5 * (1024 ** 3),
+    traffic: { up: 0, down: 0 }
+  }));
+  await assert.rejects(
+    xuiAccounts.importResellersByComment(['Fabrice', 'fabrice'], { type: 'admin', name: 'admin' }),
+    /séparément/
+  );
+});
+
 test('confirmed comment import creates a locked reseller and preserves XUI account data', async () => {
   api.listInbounds = async () => [
     { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }
@@ -194,7 +271,7 @@ test('confirmed comment import creates a locked reseller and preserves XUI accou
 
   const secondImport = await xuiAccounts.importResellersByComment(['Fabrice'], { type: 'admin', name: 'admin' });
   assert.deepEqual(secondImport, { importedResellers: 0, importedClients: 0 });
-  assert.equal(clientRows.length, 1);
+  assert.equal(clientRows.filter((client) => client.reseller_id === reseller.id).length, 1);
 });
 
 test.after(() => {

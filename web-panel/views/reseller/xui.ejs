@@ -45,7 +45,8 @@
           <div class="grid-2">
             <div>
               <label><%= t('xui.reseller.email') %></label>
-              <input name="email" required maxlength="64" pattern="[A-Za-z0-9._@+-]{1,64}" autocomplete="off">
+              <input name="name" required maxlength="128" autocomplete="off">
+              <div class="server-stat-hint"><%= t('xui.reseller.client_name_hint') %></div>
             </div>
             <div>
               <label><%= t('xui.reseller.quota') %></label>
