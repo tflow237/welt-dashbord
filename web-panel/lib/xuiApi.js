@@ -1,9 +1,20 @@
 const https = require('node:https');
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const TLS_SERVER_NAME_PATTERN = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))*$/;
 
-function createTlsLoopbackFetch(serverName) {
+function normalizeHostname(hostname) {
+  return hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+}
+
+function normalizeAllowedHosts(value) {
+  const hosts = Array.isArray(value) ? value : String(value || '').split(',');
+  return new Set(hosts
+    .map((host) => normalizeHostname(String(host).trim()))
+    .filter(Boolean));
+}
+
+function createTlsFetch(serverName) {
   return (url, options = {}) => new Promise((resolve, reject) => {
     const request = https.request(url, {
       method: options.method,
@@ -39,7 +50,7 @@ function createTlsLoopbackFetch(serverName) {
   });
 }
 
-function normalizeBaseUrl(value) {
+function normalizeBaseUrl(value, allowedHosts = []) {
   if (typeof value !== 'string' || !value.trim()) {
     throw new Error('XUI_API_URL n’est pas configurée.');
   }
@@ -51,8 +62,16 @@ function normalizeBaseUrl(value) {
     throw new Error('XUI_API_URL doit être une URL valide.');
   }
 
-  if (!['http:', 'https:'].includes(url.protocol) || !LOOPBACK_HOSTS.has(url.hostname)) {
-    throw new Error('XUI_API_URL doit pointer vers 3x-ui sur le VPS local (localhost ou adresse loopback).');
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    throw new Error('XUI_API_URL doit utiliser HTTP ou HTTPS.');
+  }
+  const hostname = normalizeHostname(url.hostname);
+  const isLoopback = LOOPBACK_HOSTS.has(hostname);
+  if (!isLoopback && url.protocol !== 'https:') {
+    throw new Error('Une XUI_API_URL distante doit utiliser HTTPS.');
+  }
+  if (!isLoopback && !normalizeAllowedHosts(allowedHosts).has(hostname)) {
+    throw new Error('L’hôte distant de XUI_API_URL doit être déclaré exactement dans XUI_API_ALLOWED_HOSTS.');
   }
   if (url.username || url.password || url.search || url.hash) {
     throw new Error('XUI_API_URL ne doit pas contenir d’identifiants, de paramètres ou de fragment.');
@@ -89,6 +108,7 @@ function createXuiApi({
   token,
   username,
   password,
+  allowedHosts,
   tlsServerName,
   fetchImpl,
   timeoutMs = 8000
@@ -99,7 +119,7 @@ function createXuiApi({
   let loginPromise = null;
   if (baseUrl) {
     try {
-      parsedBaseUrl = normalizeBaseUrl(baseUrl);
+      parsedBaseUrl = normalizeBaseUrl(baseUrl, allowedHosts);
     } catch (error) {
       configError = error;
     }
@@ -107,7 +127,7 @@ function createXuiApi({
   if (tlsServerName && !configError && (!TLS_SERVER_NAME_PATTERN.test(tlsServerName) || !parsedBaseUrl || parsedBaseUrl.protocol !== 'https:')) {
     configError = new Error('XUI_API_TLS_SERVER_NAME doit être un nom DNS valide et requiert une URL HTTPS.');
   }
-  const requestFetch = fetchImpl || (tlsServerName ? createTlsLoopbackFetch(tlsServerName) : globalThis.fetch);
+  const requestFetch = fetchImpl || (tlsServerName ? createTlsFetch(tlsServerName) : globalThis.fetch);
 
   function getConfiguredAuth() {
     if (token) return { Authorization: `Bearer ${token}` };

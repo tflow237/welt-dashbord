@@ -15,6 +15,7 @@ const api = createXuiApi({
   token: config.XUI_API_TOKEN,
   username: config.XUI_API_USERNAME,
   password: config.XUI_API_PASSWORD,
+  allowedHosts: config.XUI_API_ALLOWED_HOSTS,
   tlsServerName: config.XUI_API_TLS_SERVER_NAME
 });
 

@@ -70,7 +70,7 @@ const DICT = {
   'xui.admin.title': { fr: 'Gestion des tunnels 3x-ui', en: '3x-ui tunnel management' },
   'xui.admin.subtitle': { fr: 'Supervision des inbounds et configuration avancée des protocoles.', en: 'Inbound monitoring and advanced protocol configuration.' },
   'xui.admin.configure': { fr: 'Configuration requise', en: 'Configuration required' },
-  'xui.admin.configure_hint': { fr: 'Configure XUI_API_URL et un jeton API 3x-ui, ou les identifiants admin pour une session serveur. Les secrets restent côté serveur.', en: 'Configure XUI_API_URL and a 3x-ui API token, or admin credentials for a server-side session. Secrets remain server-side.' },
+  'xui.admin.configure_hint': { fr: 'Configure XUI_API_URL et un jeton API 3x-ui, ou les identifiants admin pour une session serveur. Pour un 3x-ui distant, utilise HTTPS et déclare son hôte dans XUI_API_ALLOWED_HOSTS. Les secrets restent côté serveur.', en: 'Configure XUI_API_URL and a 3x-ui API token, or admin credentials for a server-side session. Remote 3x-ui requires HTTPS and its host in XUI_API_ALLOWED_HOSTS. Secrets remain server-side.' },
   'xui.admin.inbounds': { fr: 'Inbounds', en: 'Inbounds' },
   'xui.admin.create_inbound': { fr: 'Créer un inbound', en: 'Create inbound' },
   'xui.admin.inbound_json': { fr: 'Configuration JSON 3x-ui', en: '3x-ui JSON configuration' },

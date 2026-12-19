@@ -2,9 +2,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createXuiApi, normalizeBaseUrl } = require('../lib/xuiApi');
 
-test('XUI API only accepts loopback base URLs', () => {
+test('XUI API accepts loopback or explicitly allowed remote HTTPS base URLs', () => {
   assert.equal(normalizeBaseUrl('http://127.0.0.1:2053/secret').href, 'http://127.0.0.1:2053/secret/');
-  assert.throws(() => normalizeBaseUrl('https://example.com/panel'), /loopback/);
+  assert.throws(() => normalizeBaseUrl('https://xui.example.com/panel'), /XUI_API_ALLOWED_HOSTS/);
+  assert.equal(
+    normalizeBaseUrl('https://xui.example.com/panel', 'xui.example.com,other.example.com').href,
+    'https://xui.example.com/panel/'
+  );
+  assert.throws(
+    () => normalizeBaseUrl('http://xui.example.com/panel', 'xui.example.com'),
+    /HTTPS/
+  );
+  assert.throws(
+    () => normalizeBaseUrl('https://xui.example.com/panel', 'other.example.com'),
+    /XUI_API_ALLOWED_HOSTS/
+  );
   assert.throws(() => normalizeBaseUrl('http://user:pass@localhost:2053/'), /identifiants/);
 });
 
@@ -24,6 +36,51 @@ test('XUI API permits a verified TLS certificate name for a loopback HTTPS conne
     fetchImpl: async () => new Response()
   });
   assert.match(invalid.getConfigurationError().message, /TLS_SERVER_NAME/);
+});
+
+test('XUI API sends its bearer token to an explicitly allowed remote HTTPS host', async () => {
+  let captured;
+  const api = createXuiApi({
+    baseUrl: 'https://xui.example.com:8443/private-path',
+    allowedHosts: 'xui.example.com',
+    token: 'test-token',
+    fetchImpl: async (url, options) => {
+      captured = { url: String(url), options };
+      return new Response(JSON.stringify({ success: true, obj: [] }), { status: 200 });
+    }
+  });
+
+  assert.equal(api.isConfigured, true);
+  assert.deepEqual(await api.listInbounds(), []);
+  assert.equal(
+    captured.url,
+    'https://xui.example.com:8443/private-path/panel/api/inbounds/list'
+  );
+  assert.equal(captured.options.headers.Authorization, 'Bearer test-token');
+});
+
+test('XUI API supports server-side admin credentials on an allowed remote HTTPS host', async () => {
+  const calls = [];
+  const api = createXuiApi({
+    baseUrl: 'https://xui.example.com:8443/private-path',
+    allowedHosts: 'xui.example.com',
+    username: 'admin',
+    password: 'secret',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      if (String(url).endsWith('/private-path/login')) {
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { 'Set-Cookie': '3x-ui=remote-session; Path=/; HttpOnly' }
+        });
+      }
+      return new Response(JSON.stringify({ success: true, obj: [{ id: 8 }] }), { status: 200 });
+    }
+  });
+
+  assert.deepEqual(await api.listInbounds(), [{ id: 8 }]);
+  assert.equal(calls[0].url, 'https://xui.example.com:8443/private-path/login');
+  assert.equal(calls[1].options.headers.Cookie, '3x-ui=remote-session');
 });
 
 test('XUI API sends its bearer token server-side and unwraps the standard envelope', async () => {

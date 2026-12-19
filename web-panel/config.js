@@ -42,6 +42,7 @@ module.exports = {
   MOBILE_RESPONSE_SIGNING_PRIVATE_KEY: getMobileResponseSigningPrivateKey(),
   MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY: getMobileRequestDecryptionPrivateKey(),
   XUI_API_URL: process.env.XUI_API_URL || '',
+  XUI_API_ALLOWED_HOSTS: process.env.XUI_API_ALLOWED_HOSTS || '',
   XUI_API_TOKEN: process.env.XUI_API_TOKEN || '',
   XUI_API_USERNAME: process.env.XUI_API_USERNAME || '',
   XUI_API_PASSWORD: process.env.XUI_API_PASSWORD || '',

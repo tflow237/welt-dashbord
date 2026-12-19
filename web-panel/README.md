@@ -39,13 +39,30 @@ share the same files** (`/etc/novaxtunnel/users.db`, `/etc/zivpn/config.json`,
 
 ## 3x-ui integration
 
-TFLOW connects to the local 3x-ui API on the same VPS. Prefer an
+TFLOW can connect to a local 3x-ui API or an explicitly allowed remote API.
+Prefer an
 **admin-scoped API token** when your 3x-ui version supports it:
 
 ```dotenv
 XUI_API_URL=http://127.0.0.1:2053/your-3x-ui-base-path
 XUI_API_TOKEN=your-admin-scoped-token
 ```
+
+For a remote 3x-ui server, require HTTPS and list the exact URL hostname in
+`XUI_API_ALLOWED_HOSTS` (comma-separated, no scheme or port):
+
+```dotenv
+XUI_API_URL=https://xui.example.com:8443/your-3x-ui-base-path
+XUI_API_ALLOWED_HOSTS=xui.example.com
+XUI_API_USERNAME=your-3x-ui-admin-user
+XUI_API_PASSWORD=your-3x-ui-admin-password
+```
+
+Remote HTTP is rejected. Keep the 3x-ui API behind HTTPS and restrict its
+firewall to the TFLOW server's address where possible. Do not use wildcard
+hosts. A loopback URL remains supported for deployments on the same VPS. An
+admin-scoped API token can be used instead of the username and password where
+the 3x-ui version supports it.
 
 If the local 3x-ui listener uses HTTPS with a certificate for a DNS name,
 keep the URL loopback-only and provide that certificate name separately:
@@ -64,11 +81,9 @@ XUI_API_USERNAME=your-admin-user
 XUI_API_PASSWORD=your-admin-password
 ```
 
-Use the local listener and the port/base path configured in 3x-ui.
-`XUI_API_URL` must use a loopback host; its path ends before `/panel/api`.
-For HTTPS, `XUI_API_TLS_SERVER_NAME` sets the TLS SNI and certificate
-verification name without changing the loopback destination or disabling
-certificate validation.
+Use the listener and port/base path configured in 3x-ui. The URL path ends
+before `/panel/api`. For HTTPS, `XUI_API_TLS_SERVER_NAME` can set the TLS SNI
+and certificate verification name without disabling certificate validation.
 With session authentication, use a dedicated admin account, keep credentials
 in the root-only `.env`, and note that interactive two-factor authentication is
 not supported. A token is preferred where available. Secrets are used only by
