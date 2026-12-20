@@ -130,6 +130,27 @@ function getDeviceKey(client, submittedKey) {
   return canonicalKey;
 }
 
+function getAvailableProfileSlots(clientType, accountEngine, inboundProfileSlots, allowedProfiles, preferredSlot) {
+  const candidates = clientType === 'ssh'
+    ? ['ssh']
+    : inboundProfileSlots.length
+      ? inboundProfileSlots
+      : [accountEngine === 'v2ray' ? 'v2ray1' : accountEngine];
+  const seenEngines = new Set();
+  const availableSlots = [];
+  for (const candidate of [preferredSlot, ...candidates]) {
+    const slot = mobileProfileStore.normalizeSlot(candidate);
+    if (!slot) continue;
+    const engine = mobileProfileStore.engineForSlot(slot);
+    if (!allowedProfiles.includes(engine) || seenEngines.has(engine)) continue;
+    const template = mobileProfileStore.getTemplate(slot);
+    if (!template || template.Engine !== engine) continue;
+    seenEngines.add(engine);
+    availableSlots.push(slot);
+  }
+  return availableSlots;
+}
+
 router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
   if (!config.MOBILE_WORKER_SECRET || !config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY
     || !config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY) {
@@ -205,7 +226,13 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
         error: `Aucun profil mobile ${accountEngine.toUpperCase()} n’est attribué aux inbounds de ce compte.`
       });
     }
-    profileSlot = inboundProfileSlot || requestedProfileSlot || (accountEngine === 'v2ray' ? 'v2ray1' : accountEngine);
+    if (client.type === 'xui' && requestedProfileSlot && inboundProfileSlots.length
+      && !inboundProfileSlots.includes(requestedProfileSlot)) {
+      return res.status(403).json({ error: 'Ce profil mobile n’est pas attribué aux inbounds de ce compte.' });
+    }
+    profileSlot = requestedProfileSlot
+      || inboundProfileSlot
+      || (accountEngine === 'v2ray' ? 'v2ray1' : accountEngine);
     if (!profileSlot) return res.status(400).json({ error: 'Emplacement de profil mobile invalide.' });
     profileEngine = mobileProfileStore.engineForSlot(profileSlot);
     if (client.type === 'ssh' && profileEngine !== 'ssh') {
@@ -226,6 +253,13 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
     if (template.Engine !== profileEngine) {
       return res.status(503).json({ error: 'Le moteur du profil mobile configuré ne correspond pas au compte.' });
     }
+    const availableProfileSlots = getAvailableProfileSlots(
+      client.type,
+      accountEngine,
+      inboundProfileSlots,
+      allowedProfiles,
+      profileSlot
+    );
     if (client.type === 'xui') {
       await xuiAccounts.refreshUsage();
       client = mobileAccount.findLinkedClient(installationId);
@@ -244,7 +278,7 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
         mobile_profiles_json: client.mobile_profiles_json,
         protocols: client.reseller_protocols
       });
-      if (xuiAccounts.getMobileProfileSlotForAccount(client, accountEngine) !== inboundProfileSlot) {
+      if (inboundProfileSlots.length && !currentInboundProfileSlots.includes(profileSlot)) {
         return res.status(409).json({ error: 'Le profil mobile choisi pour ce moteur a changé; mets à jour le profil à nouveau.' });
       }
       if (!currentProfiles.includes(profileEngine)) {
@@ -281,7 +315,8 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
   const payload = {
     profile,
     account,
-    profileSlot
+    profileSlot,
+    availableProfileSlots
   };
 
   try {
@@ -300,4 +335,4 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
   }
 });
 
-module.exports = { router, validateDevicePublicKey, getDeviceKey };
+module.exports = { router, validateDevicePublicKey, getDeviceKey, getAvailableProfileSlots };

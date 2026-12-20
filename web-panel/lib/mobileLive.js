@@ -3,6 +3,7 @@ const mobileAccount = require('./mobileAccount');
 const mobileCrypto = require('./mobileCrypto');
 const mobileIdentity = require('./mobileIdentity');
 const mobileRequestCrypto = require('./mobileRequestCrypto');
+const xuiAccounts = require('./xuiAccounts');
 const { WebSocket } = require('ws');
 
 const AUTH_TIMEOUT_MS = 10000;
@@ -50,6 +51,20 @@ function attachLiveClient(socket) {
       return;
     }
     try {
+      if (client.type === 'xui') {
+        await xuiAccounts.refreshUsage({ panelId: client.panel_id || 'default' });
+        client = mobileAccount.findLinkedClient(installationId);
+        if (!client) {
+          stop();
+          closeWithError(socket, 1008, 'Mobile account not linked');
+          return;
+        }
+      }
+      if (!client.mobile_public_key) {
+        stop();
+        closeWithError(socket, 1011, 'Mobile service unavailable');
+        return;
+      }
       const account = mobileAccount.getSnapshot(client);
       const envelope = mobileCrypto.encryptForDevice(
         { type: 'quota', account },

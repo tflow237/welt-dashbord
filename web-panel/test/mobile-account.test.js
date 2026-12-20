@@ -43,8 +43,11 @@ test('mobile app can resolve a linked XUI client and reports its XUI quota', () 
   const snapshot = mobileAccount.getSnapshot(client);
   assert.equal(snapshot.username, 'client@example.test');
   assert.equal(snapshot.usedGb, 2);
+  assert.equal(snapshot.usedBytes, 2 * 1024 ** 3);
   assert.equal(snapshot.quotaGb, 10);
+  assert.equal(snapshot.quotaBytes, 10 * 1024 ** 3);
   assert.equal(snapshot.remainingGb, 8);
+  assert.equal(snapshot.remainingBytes, 8 * 1024 ** 3);
 });
 
 test.after(() => {

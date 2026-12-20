@@ -16,6 +16,17 @@ require.cache[mobileAccountPath] = {
   loaded: true,
   exports: mobileAccount
 };
+const xuiAccountsPath = require.resolve('../lib/xuiAccounts');
+const originalXuiAccounts = require.cache[xuiAccountsPath];
+const refreshUsageCalls = [];
+require.cache[xuiAccountsPath] = {
+  id: xuiAccountsPath,
+  filename: xuiAccountsPath,
+  loaded: true,
+  exports: {
+    refreshUsage: async (options) => refreshUsageCalls.push(options)
+  }
+};
 const mobileCrypto = require('../lib/mobileCrypto');
 const { attachLiveClient } = require('../lib/mobileLive');
 
@@ -47,12 +58,13 @@ function encryptLiveAuthentication(payload) {
   });
 }
 
-test('live quota socket closes when the computed account status is inactive', () => {
+test('live quota socket refreshes XUI usage before sending and closes for inactive accounts', async () => {
   const originalSecret = config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY;
   const originalRequestKey = config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY;
   const originalFindLinkedClient = mobileAccount.findLinkedClient;
   const originalGetSnapshot = mobileAccount.getSnapshot;
   const originalEncryptForDevice = mobileCrypto.encryptForDevice;
+  const originalRefreshUsage = require.cache[xuiAccountsPath].exports.refreshUsage;
   const closeCalls = [];
   config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY = 'test-key';
   config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY = requestKeys.privateKey;
@@ -72,16 +84,21 @@ test('live quota socket closes when the computed account status is inactive', ()
 
       attachLiveClient(socket);
       socket.emit('message', Buffer.from(encryptLiveAuthentication({ installationId: 'A'.repeat(43) })));
+      await new Promise((resolve) => setImmediate(resolve));
       assert.equal(closeCalls.length, type === 'ssh' ? 1 : 2);
       assert.equal(closeCalls[closeCalls.length - 1].code, 1008);
     }
+    assert.deepEqual(refreshUsageCalls, [{ panelId: 'default' }]);
   } finally {
     config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY = originalSecret;
     config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY = originalRequestKey;
     mobileAccount.findLinkedClient = originalFindLinkedClient;
     mobileAccount.getSnapshot = originalGetSnapshot;
     mobileCrypto.encryptForDevice = originalEncryptForDevice;
+    require.cache[xuiAccountsPath].exports.refreshUsage = originalRefreshUsage;
     delete require.cache[require.resolve('../lib/mobileLive')];
+    delete require.cache[xuiAccountsPath];
+    if (originalXuiAccounts) require.cache[xuiAccountsPath] = originalXuiAccounts;
     delete require.cache[mobileAccountPath];
   }
 });

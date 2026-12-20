@@ -2,6 +2,12 @@ const db = require('../db/database');
 const clients = require('./clients');
 const mobileIdentity = require('./mobileIdentity');
 
+const BYTES_PER_GB = 1024 ** 3;
+
+function bytesFromGb(value) {
+  return value == null ? null : Math.round(value * BYTES_PER_GB);
+}
+
 function findLinkedClient(installationId) {
   const normalizedId = mobileIdentity.normalizeInstallationId(installationId);
   if (!normalizedId) return null;
@@ -45,8 +51,13 @@ function getSnapshot(client) {
     reseller: client.reseller_name,
     status,
     usedGb,
+    usedBytes: bytesFromGb(usedGb),
     quotaGb,
+    quotaBytes: bytesFromGb(quotaGb),
     remainingGb: quotaGb == null || usedGb == null ? null : Math.max(0, quotaGb - usedGb),
+    remainingBytes: quotaGb == null || usedGb == null
+      ? null
+      : Math.max(0, bytesFromGb(quotaGb) - bytesFromGb(usedGb)),
     expiresAt: client.expiry_date || null,
     sampledAt: new Date().toISOString()
   };
