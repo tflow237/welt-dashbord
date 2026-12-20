@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS mobile_free_data_devices (
   last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS xui_inbound_mobile_profiles (
+  panel_id TEXT NOT NULL,
+  inbound_id INTEGER NOT NULL,
+  profile_slot TEXT NOT NULL CHECK (profile_slot IN ('v2ray1', 'v2ray2', 'v2ray3')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (panel_id, inbound_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_clients_reseller ON clients(reseller_id);
 `);
 

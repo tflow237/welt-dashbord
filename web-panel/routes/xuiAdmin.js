@@ -53,11 +53,13 @@ router.get('/', async (req, res) => {
   if (!connectionError) {
     try {
       const rows = await xuiAccounts.listInbounds(panelId);
+      const mobileProfileSlots = xuiAccounts.getInboundMobileProfileSlots(panelId);
       inbounds = rows.map((inbound) => ({
         id: inbound.id,
         remark: inbound.remark,
         protocol: inbound.protocol,
         port: inbound.port,
+        mobileProfileSlot: mobileProfileSlots[String(inbound.id)] || '',
         enable: inbound.enable,
         up: inbound.up,
         down: inbound.down,
@@ -320,6 +322,34 @@ router.post('/inbounds', async (req, res) => {
     res.redirect('/admin/xui?panelId=' + encodeURIComponent(panelId) + '&success=' + encodeURIComponent('Inbound créé dans 3x-ui.'));
   } catch (error) {
     redirectXuiPage(req, res, 'error', error.message);
+  }
+});
+
+router.post('/inbounds/:id/mobile-profile', async (req, res) => {
+  let panelId = String(req.body.panelId || 'default');
+  try {
+    panelId = getPanelId(panelId);
+    const inboundId = Number(req.params.id);
+    const inbounds = await xuiAccounts.listInbounds(panelId);
+    const inbound = inbounds.find((item) => Number(item.id) === inboundId);
+    if (!inbound || String(inbound.protocol || '').toLowerCase() !== 'vless') {
+      throw new Error('La sélection d’un profil mobile est disponible uniquement pour les inbounds VLESS.');
+    }
+    const profileSlot = xuiAccounts.setInboundMobileProfileSlot(
+      panelId,
+      inboundId,
+      req.body.profileSlot
+    );
+    audit.log(
+      'admin',
+      req.session.username,
+      'xui_inbound_mobile_profile',
+      `Profil mobile ${profileSlot || 'automatique'} attribué à l’inbound ${inboundId} du panel ${panelId}`,
+      null
+    );
+    redirectXuiPage(req, res, 'success', 'Profil mobile de l’inbound mis à jour.', panelId);
+  } catch (error) {
+    redirectXuiPage(req, res, 'error', error.message, panelId);
   }
 });
 

@@ -8,6 +8,7 @@ const quota = require('./quota');
 const audit = require('./audit');
 const { createXuiPanels, readPanelConfigs } = require('./xuiPanels');
 const xuiPanelStore = require('./xuiPanelStore');
+const xuiInboundMobileProfiles = require('./xuiInboundMobileProfiles');
 const { createXuiApi } = require('./xuiApi');
 const { applyTrafficSample } = require('./xuiMetrics');
 const { parseQuotaGb, quotaGbToBytes, needsQuotaUnitRepair } = require('./xuiValues');
@@ -266,6 +267,18 @@ async function listEnabledVlessInbounds(panelId = 'default') {
   return (await listEnabledInbounds(panelId)).filter((inbound) =>
     String(inbound.protocol || '').toLowerCase() === 'vless'
   );
+}
+
+function getInboundMobileProfileSlots(panelId = 'default') {
+  return xuiInboundMobileProfiles.listForPanel(panelId);
+}
+
+function getMobileProfileSlotForAccount(account) {
+  return xuiInboundMobileProfiles.getSlotForAccount(account);
+}
+
+function setInboundMobileProfileSlot(panelId, inboundId, profileSlot) {
+  return xuiInboundMobileProfiles.setForInbound(panelId, inboundId, profileSlot);
 }
 
 function getAllowedInboundIds(reseller) {
@@ -1048,6 +1061,9 @@ module.exports = {
   listInbounds,
   listEnabledInbounds,
   listEnabledVlessInbounds,
+  getInboundMobileProfileSlots,
+  getMobileProfileSlotForAccount,
+  setInboundMobileProfileSlot,
   getOnlineEmails,
   getOnlineEmailsByPanel,
   getAllowedInboundIds,

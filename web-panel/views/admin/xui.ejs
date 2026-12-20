@@ -159,13 +159,14 @@
 
     <div class="panel">
       <div class="panel-head"><h2><%= t('xui.admin.inbounds') %></h2></div>
+      <p class="muted">Attribue un profil V2Ray à chaque inbound VLESS; le revendeur associé doit être autorisé à utiliser le moteur mobile V2Ray.</p>
       <% if (!inbounds.length) { %>
         <div class="empty-state"><%= t('xui.admin.no_inbounds') %></div>
       <% } else { %>
         <div class="table-scroll">
           <table>
             <thead>
-              <tr><th>ID</th><th>Nom</th><th>Protocole</th><th>Port</th><th>État</th><th><%= t('xui.admin.managed_clients') %></th><th>Trafic</th><th></th></tr>
+              <tr><th>ID</th><th>Nom</th><th>Protocole</th><th>Port</th><th>État</th><th><%= t('xui.admin.managed_clients') %></th><th>Trafic</th><th>Profil mobile</th><th></th></tr>
             </thead>
             <tbody>
               <% inbounds.forEach((inbound) => { %>
@@ -177,6 +178,22 @@
                   <td><span class="pill <%= inbound.enable ? 'active' : 'locked_manual' %>"><%= inbound.enable ? 'Actif' : 'Désactivé' %></span></td>
                   <td class="mono"><%= inbound.managedClientsCount %></td>
                   <td class="mono"><%= fmtData(inbound.trafficGb) %></td>
+                  <td>
+                    <% if (String(inbound.protocol || '').toLowerCase() === 'vless') { %>
+                      <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/mobile-profile">
+                        <input type="hidden" name="panelId" value="<%= panelId %>">
+                        <select name="profileSlot">
+                          <option value="" <%= !inbound.mobileProfileSlot ? 'selected' : '' %>>Automatique</option>
+                          <% ['v2ray1', 'v2ray2', 'v2ray3'].forEach((slot) => { %>
+                            <option value="<%= slot %>" <%= inbound.mobileProfileSlot === slot ? 'selected' : '' %>><%= slot.toUpperCase() %></option>
+                          <% }) %>
+                        </select>
+                        <button class="btn small subtle" type="submit">Enregistrer</button>
+                      </form>
+                    <% } else { %>
+                      <span class="muted">—</span>
+                    <% } %>
+                  </td>
                   <td class="xui-actions">
                     <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/toggle">
                       <input type="hidden" name="panelId" value="<%= panelId %>">
@@ -187,7 +204,7 @@
                   </td>
                 </tr>
                 <tr id="xui-edit-<%= inbound.id %>" class="hidden-edit">
-                  <td colspan="8" class="detail-row-cell">
+                  <td colspan="9" class="detail-row-cell">
                     <details>
                       <summary><%= t('xui.admin.edit') %> — <%= inbound.remark || inbound.tag || inbound.id %></summary>
                       <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/edit" data-xui-config-form
