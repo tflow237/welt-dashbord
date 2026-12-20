@@ -34,6 +34,8 @@ router.get('/', async (req, res) => {
   const reseller = req.xuiReseller;
   const panelId = xuiAccounts.getPanelId(reseller);
   const accessAllowed = hasXuiAccess(reseller);
+  const mobileEngines = xuiAccounts.getAllowedMobileProfiles(reseller)
+    .filter((profile) => profile === 'xray' || profile === 'v2ray');
   const accounts = xuiAccounts.listAccounts(reseller.id);
   let inbounds = [];
   let vlessInbounds = [];
@@ -47,10 +49,22 @@ router.get('/', async (req, res) => {
       try {
         inbounds = await xuiAccounts.listEnabledInbounds(panelId);
         const allowedIds = new Set(xuiAccounts.getAllowedInboundIds(reseller));
+        const inboundProfiles = xuiAccounts.getInboundMobileProfileSlots(panelId);
         vlessInbounds = inbounds.filter((inbound) =>
           String(inbound.protocol || '').toLowerCase() === 'vless' &&
           allowedIds.has(Number(inbound.id))
-        );
+        ).map((inbound) => {
+          const mobileProfileSlots = inboundProfiles[String(inbound.id)] || [];
+          const assignedEngines = [...new Set(mobileProfileSlots
+            .map((slot) => slot === 'xray' ? 'xray' : 'v2ray'))];
+          return {
+            ...inbound,
+            mobileProfileSlots,
+            mobileEngines: assignedEngines.length
+              ? mobileEngines.filter((engine) => assignedEngines.includes(engine))
+              : mobileEngines
+          };
+        });
       } catch (error) {
         connectionError = error.message;
       }
@@ -84,8 +98,7 @@ router.get('/', async (req, res) => {
   res.render('reseller/xui', {
     reseller,
     accessAllowed,
-    mobileEngines: xuiAccounts.getAllowedMobileProfiles(reseller)
-      .filter((profile) => profile === 'xray' || profile === 'v2ray'),
+    mobileEngines,
     accounts: accountRows,
     stats: quota.getResellerStats(reseller, onlineXuiEmails),
     onlineXuiClientCount,

@@ -1,4 +1,5 @@
 <%- include('../partials/head', { title: t('xui.reseller.title') + ' — TFLOW' }) %>
+<script src="/js/xui.js" defer></script>
 <div class="shell">
   <%- include('../partials/sidebar', { role: 'reseller' }) %>
   <div class="main" data-live-usage-url="/reseller/live-usage">
@@ -64,7 +65,7 @@
       <% if (!connectionError && vlessInbounds.length) { %>
       <div class="panel">
         <div class="panel-head"><h2><%= t('xui.reseller.create') %></h2></div>
-        <form method="POST" action="/reseller/xui/clients">
+        <form method="POST" action="/reseller/xui/clients" data-xui-client-create-form>
           <div class="grid-2">
             <div>
               <label><%= t('xui.reseller.email') %></label>
@@ -78,21 +79,21 @@
           </div>
           <% if (mobileEngines.length) { %>
             <label>Moteur mobile</label>
-            <select name="mobileEngine">
+            <select name="mobileEngine" data-xui-client-mobile-engine>
               <% mobileEngines.forEach((engine) => { %>
                 <option value="<%= engine %>"><%= engine === 'xray' ? 'Xray' : 'V2Ray' %></option>
               <% }) %>
             </select>
-            <div class="server-stat-hint">L’application utilisera automatiquement ce moteur et l’UUID du compte lié.</div>
+            <div class="server-stat-hint">Choisis un moteur attribué à l’inbound; l’application utilisera son profil mobile et l’UUID du compte.</div>
           <% } %>
           <label><%= t('clients.mobile_id_label') %></label>
           <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false">
           <div class="server-stat-hint"><%= t('clients.mobile_id_hint') %></div>
           <label><%= t('xui.reseller.inbounds') %></label>
-          <select name="inboundIds" required>
+          <select name="inboundIds" required data-xui-client-inbound>
             <option value=""><%= t('xui.reseller.select_inbound') %></option>
             <% vlessInbounds.forEach((inbound) => { %>
-              <option value="<%= inbound.id %>"><%= inbound.remark || 'VLESS' %> :<%= inbound.port %></option>
+              <option value="<%= inbound.id %>" data-mobile-engines="<%= inbound.mobileEngines.join(',') %>"><%= inbound.remark || 'VLESS' %> :<%= inbound.port %><%= inbound.mobileProfileSlots.length ? ' · ' + inbound.mobileProfileSlots.map((slot) => slot.toUpperCase()).join('/') : '' %></option>
             <% }) %>
           </select>
           <div class="server-stat-hint"><%= t('xui.reseller.one_inbound_hint') %></div>

@@ -273,12 +273,16 @@ function getInboundMobileProfileSlots(panelId = 'default') {
   return xuiInboundMobileProfiles.listForPanel(panelId);
 }
 
-function getMobileProfileSlotForAccount(account) {
-  return xuiInboundMobileProfiles.getSlotForAccount(account);
+function getMobileProfileSlotsForAccount(account) {
+  return xuiInboundMobileProfiles.getSlotsForAccount(account);
 }
 
-function setInboundMobileProfileSlot(panelId, inboundId, profileSlot) {
-  return xuiInboundMobileProfiles.setForInbound(panelId, inboundId, profileSlot);
+function getMobileProfileSlotForAccount(account, engine) {
+  return xuiInboundMobileProfiles.getSlotForAccount(account, engine);
+}
+
+function setInboundMobileProfileSlots(panelId, inboundId, profileSlots) {
+  return xuiInboundMobileProfiles.setForInbound(panelId, inboundId, profileSlots);
 }
 
 function getAllowedInboundIds(reseller) {
@@ -783,6 +787,14 @@ async function createClient(resellerId, input, actor) {
   if (!getAllowedInboundIds(reseller).includes(inboundIds[0])) {
     throw new Error('Cet inbound VLESS n’est pas autorisé pour ton compte revendeur.');
   }
+  const inboundProfileAccount = {
+    panel_id: panelId,
+    inbound_ids_json: JSON.stringify(inboundIds)
+  };
+  const inboundProfileSlots = getMobileProfileSlotsForAccount(inboundProfileAccount);
+  if (inboundProfileSlots.length && !getMobileProfileSlotForAccount(inboundProfileAccount, mobileEngine)) {
+    throw new Error('Le moteur mobile choisi n’est pas attribué à l’inbound sélectionné.');
+  }
 
   await refreshUsage({ panelId });
   quota.assertCanCreateClient(reseller, {
@@ -854,6 +866,10 @@ async function editClient(accountId, resellerId, input, actor) {
   const mobileEngine = String(input.mobileEngine || previousAccount.mobile_engine || 'xray').toLowerCase();
   if ((mobileIdHash || input.mobileEngine) && !allowedMobileProfiles.includes(mobileEngine)) {
     throw new Error('Le moteur mobile choisi n’est pas autorisé pour ce revendeur.');
+  }
+  const inboundProfileSlots = getMobileProfileSlotsForAccount(previousAccount);
+  if (inboundProfileSlots.length && !getMobileProfileSlotForAccount(previousAccount, mobileEngine)) {
+    throw new Error('Le moteur mobile choisi n’est pas attribué aux inbounds de ce compte.');
   }
   await refreshUsage({ panelId: previousAccount.panel_id });
   const account = getAccount(accountId, resellerId);
@@ -1083,8 +1099,9 @@ module.exports = {
   listEnabledInbounds,
   listEnabledVlessInbounds,
   getInboundMobileProfileSlots,
+  getMobileProfileSlotsForAccount,
   getMobileProfileSlotForAccount,
-  setInboundMobileProfileSlot,
+  setInboundMobileProfileSlots,
   getOnlineEmails,
   getOnlineEmailsByPanel,
   getAllowedInboundIds,

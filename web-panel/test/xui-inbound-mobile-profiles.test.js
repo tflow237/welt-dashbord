@@ -18,58 +18,75 @@ const db = {
     if (query.includes('INSERT INTO xui_inbound_mobile_profiles')) {
       return {
         run: (panelId, inboundId, profileSlot) => {
-          records.set(`${panelId}:${inboundId}`, { panelId, inboundId, profileSlot });
+          records.set(`${panelId}:${inboundId}:${profileSlot}`, { panelId, inboundId, profileSlot });
         }
       };
     }
     if (query.includes('DELETE FROM xui_inbound_mobile_profiles')) {
       return {
-        run: (panelId, inboundId) => records.delete(`${panelId}:${inboundId}`)
+        run: (panelId, inboundId) => {
+          for (const [key, row] of records.entries()) {
+            if (row.panelId === panelId && row.inboundId === inboundId) records.delete(key);
+          }
+        }
       };
     }
     throw new Error(`Unexpected query: ${query}`);
-  }
+  },
+  transaction: (callback) => callback
 };
 
 require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db };
 delete require.cache[storePath];
 const store = require('../lib/xuiInboundMobileProfiles');
 
-test('mobile profiles are isolated by panel and inbound', () => {
-  store.setForInbound('default', 1, 'v2ray1');
+test('one inbound can offer two mobile profiles and account engine selects the matching slot', () => {
+  records.clear();
+  assert.deepEqual(store.setForInbound('default', 1, ['v2ray1', 'XRAY']), ['xray', 'v2ray1']);
   store.setForInbound('default', 2, 'v2ray3');
-  store.setForInbound('default', 3, 'XRAY');
   store.setForInbound('panel2', 1, 'v2ray2');
 
-  assert.deepEqual(store.listForPanel('default'), { 1: 'v2ray1', 2: 'v2ray3', 3: 'xray' });
-  assert.deepEqual(store.listForPanel('panel2'), { 1: 'v2ray2' });
+  assert.deepEqual(store.listForPanel('default'), { 1: ['xray', 'v2ray1'], 2: ['v2ray3'] });
+  assert.deepEqual(store.listForPanel('panel2'), { 1: ['v2ray2'] });
+  const account = {
+    panel_id: 'default',
+    inbound_ids_json: '[1]'
+  };
+  assert.deepEqual(store.getSlotsForAccount(account), ['xray', 'v2ray1']);
+  assert.equal(store.getSlotForAccount(account, 'xray'), 'xray');
+  assert.equal(store.getSlotForAccount(account, 'v2ray'), 'v2ray1');
   assert.equal(store.getSlotForAccount({
     panel_id: 'default',
     inbound_ids_json: '[2]'
   }), 'v2ray3');
 });
 
-test('accounts spanning inbounds with conflicting profile assignments fail explicitly', () => {
-  store.setForInbound('default', 1, 'v2ray1');
-  store.setForInbound('default', 2, 'v2ray2');
+test('accounts spanning inbounds require at least one common profile slot', () => {
+  records.clear();
+  store.setForInbound('default', 1, ['xray', 'v2ray1']);
+  store.setForInbound('default', 2, ['xray']);
 
+  assert.deepEqual(store.getSlotsForAccount({
+    panel_id: 'default',
+    inbound_ids_json: '[1,2]'
+  }), ['xray']);
+  store.setForInbound('default', 2, 'v2ray2');
   assert.throws(() => store.getSlotForAccount({
     panel_id: 'default',
     inbound_ids_json: '[1,2]'
-  }), /profils mobiles différents/);
-  assert.equal(store.getSlotForAccount({
-    panel_id: 'panel2',
-    inbound_ids_json: '[1]'
-  }), 'v2ray2');
+  }), /profil mobile commun/);
 });
 
-test('clearing an inbound profile restores automatic selection and rejects unsupported engines', () => {
-  store.setForInbound('default', 1, 'v2ray1');
-  assert.equal(store.setForInbound('default', 1, ''), null);
-  assert.equal(store.getSlotForAccount({
+test('an inbound accepts at most two different profiles and clearing removes all assignments', () => {
+  records.clear();
+  assert.throws(() => store.setForInbound('default', 1, ['xray', 'v2ray1', 'v2ray2']), /maximum deux/);
+  assert.throws(() => store.setForInbound('default', 1, ['xray', 'xray']), /doivent être différents/);
+  store.setForInbound('default', 1, ['xray', 'v2ray1']);
+  assert.deepEqual(store.setForInbound('default', 1, []), []);
+  assert.deepEqual(store.getSlotsForAccount({
     panel_id: 'default',
     inbound_ids_json: '[1]'
-  }), null);
+  }), []);
   assert.throws(() => store.setForInbound('default', 1, 'ssh'), /XRAY/);
 });
 

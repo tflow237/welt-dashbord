@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS xui_inbound_mobile_profiles (
   inbound_id INTEGER NOT NULL,
   profile_slot TEXT NOT NULL CHECK (profile_slot IN ('xray', 'v2ray1', 'v2ray2', 'v2ray3')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  PRIMARY KEY (panel_id, inbound_id)
+  PRIMARY KEY (panel_id, inbound_id, profile_slot)
 );
 
 CREATE INDEX IF NOT EXISTS idx_clients_reseller ON clients(reseller_id);
@@ -72,7 +72,16 @@ const inboundMobileProfilesSchema = db.prepare(`
   SELECT sql FROM sqlite_master
   WHERE type = 'table' AND name = 'xui_inbound_mobile_profiles'
 `).get();
-if (inboundMobileProfilesSchema && !inboundMobileProfilesSchema.sql.includes("'xray'")) {
+const inboundMobileProfilePrimaryKey = db.prepare(
+  'PRAGMA table_info(xui_inbound_mobile_profiles)'
+).all()
+  .filter((column) => column.pk > 0)
+  .sort((left, right) => left.pk - right.pk)
+  .map((column) => column.name);
+if (inboundMobileProfilesSchema && (
+  !inboundMobileProfilesSchema.sql.includes("'xray'")
+  || inboundMobileProfilePrimaryKey.join(',') !== 'panel_id,inbound_id,profile_slot'
+)) {
   db.transaction(() => {
     db.exec(`
       CREATE TABLE xui_inbound_mobile_profiles_migration (
@@ -80,7 +89,7 @@ if (inboundMobileProfilesSchema && !inboundMobileProfilesSchema.sql.includes("'x
         inbound_id INTEGER NOT NULL,
         profile_slot TEXT NOT NULL CHECK (profile_slot IN ('xray', 'v2ray1', 'v2ray2', 'v2ray3')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-        PRIMARY KEY (panel_id, inbound_id)
+        PRIMARY KEY (panel_id, inbound_id, profile_slot)
       )
     `);
     db.exec(`

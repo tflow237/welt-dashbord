@@ -1,4 +1,28 @@
 document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[data-xui-client-create-form]').forEach((form) => {
+    const inboundSelect = form.querySelector('[data-xui-client-inbound]');
+    const mobileEngineSelect = form.querySelector('[data-xui-client-mobile-engine]');
+    if (!inboundSelect || !mobileEngineSelect) return;
+
+    const updateMobileEngines = () => {
+      const selectedInbound = inboundSelect.options[inboundSelect.selectedIndex];
+      const availableEngines = ((selectedInbound && selectedInbound.dataset.mobileEngines) || '')
+        .split(',')
+        .filter(Boolean);
+      for (const option of mobileEngineSelect.options) {
+        option.disabled = !availableEngines.includes(option.value);
+      }
+      mobileEngineSelect.disabled = availableEngines.length === 0;
+      if (availableEngines.includes(mobileEngineSelect.value)) return;
+      const firstAvailable = Array.from(mobileEngineSelect.options)
+        .find((option) => availableEngines.includes(option.value));
+      if (firstAvailable) mobileEngineSelect.value = firstAvailable.value;
+    };
+
+    inboundSelect.addEventListener('change', updateMobileEngines);
+    updateMobileEngines();
+  });
+
   document.querySelectorAll('[data-xui-config-form]').forEach((form) => {
     const editor = form.querySelector('[data-xui-config]');
     const status = form.querySelector('[data-xui-config-status]');
