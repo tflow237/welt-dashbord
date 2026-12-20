@@ -34,11 +34,15 @@ test('VLESS rows use a separate filter key and only XUI management actions', () 
     expiry_date: null,
     mobile_id_hash: null,
     mobile_engine: 'xray',
-    inboundIds: []
+    inboundIds: [],
+    onlineCount: 1
   }]);
 
   assert.match(html, /data-client-filter-row="xui-1"/);
   assert.match(html, /data-client-filter-type="xui"/);
+  assert.match(html, /data-client-filter-online="1"/);
+  assert.match(html, /data-live-xui-online-state/);
+  assert.match(html, /clients\.connection_online/);
   assert.match(html, /href="\/reseller\/xui">xui\.reseller\.create<\/a>/);
   assert.match(html, /step="1" min="1" name="quotaGb"/);
   assert.match(html, /href="\/reseller\/xui\/clients\/1\/links"/);

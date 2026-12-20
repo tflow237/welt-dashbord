@@ -35,12 +35,20 @@ function getAllocatedConnectionsSum(resellerId, excludeClientId) {
   return row.total;
 }
 
-function buildLiveUsageSnapshot(reseller, activeClients) {
+function buildLiveUsageSnapshot(
+  reseller,
+  activeClients,
+  onlineXuiEmails = new Set(),
+  onlineSshCounts
+) {
   const clientsLib = require('./clients');
+  const system = require('./system');
+  const onlineCounts = onlineSshCounts || system.getOnlineSshCounts();
   const xuiClients = db.prepare(
     'SELECT id, email, quota_gb, usage_gb, status FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
   ).all(reseller.id);
   let consumedActiveGb = 0;
+  let onlineClientCount = 0;
   const allocatedQuotaGb = activeClients.reduce(
     (total, client) => total + (client.quota_gb == null ? 0 : client.quota_gb),
     0
@@ -48,16 +56,38 @@ function buildLiveUsageSnapshot(reseller, activeClients) {
   const totalCommittedGb = allocatedQuotaGb + (reseller.consumed_quota_gb || 0);
   const clients = activeClients.map((client) => {
     const usageGb = clientsLib.clientUsageGb(client);
+    const onlineCount = client.type === 'ssh' ? (onlineCounts.get(client.identifier) || 0) : null;
+    if (onlineCount) onlineClientCount += Math.min(onlineCount, client.max_connections || onlineCount);
     if (usageGb != null) consumedActiveGb += usageGb;
-    return { id: client.id, usageGb, quotaGb: client.quota_gb };
+    return {
+      id: client.id,
+      type: client.type,
+      usageGb,
+      quotaGb: client.quota_gb,
+      onlineCount,
+      maxConnections: client.max_connections
+    };
   });
   const xuiClientSnapshots = xuiClients.map((client) => {
     const usageGb = Number(client.usage_gb) || 0;
+    const onlineCount = onlineXuiEmails.has(String(client.email).toLowerCase()) ? 1 : 0;
     consumedActiveGb += usageGb;
-    return { id: client.id, type: 'xui', email: client.email, usageGb, quotaGb: client.quota_gb, status: client.status };
+    onlineClientCount += onlineCount;
+    return {
+      id: client.id,
+      type: 'xui',
+      email: client.email,
+      usageGb,
+      quotaGb: client.quota_gb,
+      status: client.status,
+      onlineCount
+    };
   });
+  const onlineXuiClientCount = xuiClientSnapshots.reduce((total, client) => total + client.onlineCount, 0);
 
   return {
+    onlineClientCount,
+    onlineXuiClientCount,
     consumedTotalGb: Math.max(
       0,
       consumedActiveGb +
@@ -74,11 +104,16 @@ function buildLiveUsageSnapshot(reseller, activeClients) {
   };
 }
 
-function getResellerLiveUsage(reseller) {
-  return buildLiveUsageSnapshot(reseller, getActiveClients(reseller.id));
+function getResellerLiveUsage(reseller, onlineXuiEmails = new Set(), onlineSshCounts) {
+  return buildLiveUsageSnapshot(
+    reseller,
+    getActiveClients(reseller.id),
+    onlineXuiEmails,
+    onlineSshCounts
+  );
 }
 
-function getResellerStats(reseller) {
+function getResellerStats(reseller, onlineXuiEmails = new Set(), onlineSshCounts) {
   const active = getActiveClients(reseller.id);
   const xuiClients = db.prepare(
     'SELECT id, email, quota_gb, usage_gb, expiry_date, status FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
@@ -87,17 +122,13 @@ function getResellerStats(reseller) {
   const totalCommitted = allocated + (reseller.consumed_quota_gb || 0);
   const allocatedConnections = getAllocatedConnectionsSum(reseller.id);
 
-  const system = require('./system');
-  const onlineCounts = system.getOnlineSshCounts();
-  const liveUsage = buildLiveUsageSnapshot(reseller, active);
+  const liveUsage = buildLiveUsageSnapshot(reseller, active, onlineXuiEmails, onlineSshCounts);
 
-  let onlineTotal = 0;
   let lockedCount = xuiClients.filter((client) => client.status !== 'active').length;
   let expiredCount = xuiClients.filter((client) => client.status === 'locked_expired').length;
   const clientsWithLive = active.map((c, index) => {
     const usageGb = liveUsage.clients[index].usageGb;
-    const online = c.type === 'ssh' ? (onlineCounts.get(c.identifier) || 0) : null;
-    if (online) onlineTotal += Math.min(online, c.max_connections || online);
+    const online = liveUsage.clients[index].onlineCount;
     if (c.status !== 'active') lockedCount += 1;
     if (c.status === 'locked_expired') expiredCount += 1;
     return { ...c, _online: online, usageGb: usageGb };
@@ -105,7 +136,7 @@ function getResellerStats(reseller) {
 
   return {
     activeClientCount: active.length + xuiClients.length,
-    onlineClientCount: onlineTotal,
+    onlineClientCount: liveUsage.onlineClientCount,
     lockedClientCount: lockedCount,
     expiredClientCount: expiredCount,
     allocatedQuotaGb: allocated,

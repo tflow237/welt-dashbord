@@ -63,6 +63,9 @@ firewall to the TFLOW server's address where possible. Do not use wildcard
 hosts. A loopback URL remains supported for deployments on the same VPS. An
 admin-scoped API token can be used instead of the username and password where
 the 3x-ui version supports it.
+TFLOW reads online VLESS clients from 3x-ui's
+`POST /panel/api/inbounds/onlines` endpoint and refreshes the displayed status
+every five seconds. This count follows the online status reported by 3x-ui.
 
 If the local 3x-ui listener uses HTTPS with a certificate for a DNS name,
 keep the URL loopback-only and provide that certificate name separately:

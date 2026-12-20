@@ -21,6 +21,10 @@ const api = createXuiApi({
 
 let lastUsageRefresh = 0;
 let usageRefreshPromise = null;
+let lastOnlineClientRefresh = 0;
+let onlineClientRefreshPromise = null;
+let cachedOnlineEmails = new Set();
+const ONLINE_CLIENT_CACHE_MS = 5000;
 
 function assertConfigured() {
   const configError = api.getConfigurationError();
@@ -38,6 +42,28 @@ function getConfigurationError() {
   if (api.getConfigurationError()) return api.getConfigurationError().message;
   if (!api.isConfigured) return 'Configure XUI_API_URL et un jeton API ou les identifiants admin 3x-ui dans le fichier .env.';
   return null;
+}
+
+async function getOnlineEmails() {
+  assertConfigured();
+  if (Date.now() - lastOnlineClientRefresh < ONLINE_CLIENT_CACHE_MS) {
+    return new Set(cachedOnlineEmails);
+  }
+  if (onlineClientRefreshPromise) {
+    const emails = await onlineClientRefreshPromise;
+    return new Set(emails);
+  }
+
+  onlineClientRefreshPromise = api.listOnlineClients()
+    .then((emails) => {
+      cachedOnlineEmails = new Set(emails);
+      lastOnlineClientRefresh = Date.now();
+      return [...cachedOnlineEmails];
+    })
+    .finally(() => {
+      onlineClientRefreshPromise = null;
+    });
+  return new Set(await onlineClientRefreshPromise);
 }
 
 function getReseller(resellerId) {
@@ -836,6 +862,7 @@ module.exports = {
   listInbounds,
   listEnabledInbounds,
   listEnabledVlessInbounds,
+  getOnlineEmails,
   getAllowedInboundIds,
   getAllowedMobileProfiles,
   getResellerImportPreview,

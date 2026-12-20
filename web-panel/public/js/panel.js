@@ -29,6 +29,7 @@
         btn.setAttribute('aria-label', willShow ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
       });
     });
+    if (onlineStatusChanged) document.dispatchEvent(new Event('live-client-online-status-updated'));
   }
 
   function attachActionMenus() {
@@ -265,6 +266,14 @@
         if (emptyState) emptyState.hidden = visible !== 0;
       };
 
+      document.addEventListener('live-client-online-status-updated', () => {
+        const onlineChip = toolbar.querySelector('[data-client-filter-chip="online"] [data-client-filter-chip-count]');
+        if (onlineChip) {
+          onlineChip.textContent = String(rows.filter((row) => row.dataset.clientFilterOnline === '1').length);
+        }
+        applyFilters();
+      });
+
       if (search) search.addEventListener('input', applyFilters);
       if (typeFilter) typeFilter.addEventListener('change', applyFilters);
       chips.forEach((chip) => {
@@ -318,15 +327,34 @@
   function updateLiveClientUsage(clients) {
     if (!Array.isArray(clients)) return;
     const rows = new Map();
+    let onlineStatusChanged = false;
     document.querySelectorAll('[data-live-client-id]').forEach((row) => {
       rows.set(row.dataset.liveClientId, row);
     });
     clients.forEach((client) => {
       const id = `${client.type === 'xui' ? 'xui-' : ''}${Number(client.id)}`;
-      if (!/^(?:xui-)?\d+$/.test(id) || client.usageGb == null || !Number.isFinite(client.usageGb)) return;
+      if (!/^(?:xui-)?\d+$/.test(id)) return;
       const row = rows.get(id);
       if (!row) return;
 
+      if (client.type === 'xui' && Number.isFinite(client.onlineCount)) {
+        const isOnline = client.onlineCount > 0;
+        const state = row.querySelector('[data-live-xui-online-state]');
+        row.dataset.clientFilterOnline = isOnline ? '1' : '0';
+        if (state) {
+          state.textContent = isOnline ? state.dataset.onlineLabel : state.dataset.offlineLabel;
+          state.classList.toggle('active', isOnline);
+          state.classList.toggle('locked_manual', !isOnline);
+          onlineStatusChanged = true;
+        }
+      } else if (client.type === 'ssh' && Number.isFinite(client.onlineCount)) {
+        const onlineCount = row.querySelector('[data-live-ssh-online-count]');
+        if (onlineCount) {
+          onlineCount.textContent = `${client.onlineCount} / ${Number(client.maxConnections) || 0}`;
+        }
+      }
+
+      if (client.usageGb == null || !Number.isFinite(client.usageGb)) return;
       const usage = row.querySelector('[data-live-client-usage]');
       if (usage) usage.textContent = formatDataSize(client.usageGb);
 
@@ -345,6 +373,7 @@
         percent.classList.toggle(name, name === level);
       });
     });
+    if (onlineStatusChanged) document.dispatchEvent(new Event('live-client-online-status-updated'));
   }
 
   function updateLiveUsage(root, data) {
@@ -353,7 +382,11 @@
       document.querySelectorAll('[data-live-reseller-id]').forEach((row) => {
         const reseller = byId.get(row.dataset.liveResellerId);
         const cell = row.querySelector('[data-live-reseller-total]');
+        const onlineCount = row.querySelector('[data-live-reseller-online-count]');
         if (!reseller) return;
+        if (onlineCount && Number.isFinite(reseller.onlineClientCount)) {
+          onlineCount.textContent = String(reseller.onlineClientCount);
+        }
         if (cell) {
           const quota = row.dataset.liveResellerUnlimited === '1'
             ? row.dataset.liveUnlimitedLabel
@@ -370,6 +403,10 @@
 
       const totalQuota = data.resellers.reduce((sum, reseller) => sum + (reseller.dataQuotaGb || 0), 0);
       const hasUnlimited = data.resellers.some((reseller) => reseller.dataQuotaGb == null);
+      const onlineTotal = root.querySelector('[data-live-online-total]');
+      if (onlineTotal && Number.isFinite(data.onlineClientCount)) {
+        onlineTotal.textContent = String(data.onlineClientCount);
+      }
       const total = root.querySelector('[data-live-total]');
       if (total) {
         total.textContent = `${formatDataSize(data.consumedTotalGb)} / ${hasUnlimited ? '∞' : formatDataSize(totalQuota)}`;
@@ -400,6 +437,14 @@
       const deleted = root.querySelector('[data-live-consumed-deleted]');
       if (deleted && Number.isFinite(data.consumedByDeletedGb)) {
         deleted.textContent = formatDataSize(data.consumedByDeletedGb);
+      }
+      const onlineCount = root.querySelector('[data-live-online-count]');
+      if (onlineCount && Number.isFinite(data.onlineClientCount)) {
+        onlineCount.textContent = String(data.onlineClientCount);
+      }
+      const onlineXuiCount = root.querySelector('[data-live-online-xui-count]');
+      if (onlineXuiCount && Number.isFinite(data.onlineXuiClientCount)) {
+        onlineXuiCount.textContent = String(data.onlineXuiClientCount);
       }
       updateLiveClientUsage([...(data.clients || []), ...(data.xuiClients || [])]);
     }

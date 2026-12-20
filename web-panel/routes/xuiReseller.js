@@ -38,6 +38,7 @@ router.get('/', async (req, res) => {
     ? xuiAccounts.getConfigurationError()
     : null;
   let syncWarning = null;
+  let onlineXuiEmails = new Set();
   if ((accessAllowed || accounts.length > 0) && !connectionError) {
     if (accessAllowed) {
       try {
@@ -53,6 +54,9 @@ router.get('/', async (req, res) => {
     }
     try {
       await xuiAccounts.refreshUsage();
+      if (accounts.length > 0) {
+        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+      }
     } catch (error) {
       syncWarning = error.message;
     }
@@ -63,8 +67,10 @@ router.get('/', async (req, res) => {
   ]));
   const accountRows = accounts.map((account) => ({
     ...account,
+    onlineCount: onlineXuiEmails.has(account.email.toLowerCase()) ? 1 : 0,
     inboundLabels: account.inboundIds.map((id) => inboundNames.get(Number(id)) || `#${id}`)
   }));
+  const onlineXuiClientCount = accountRows.filter((account) => account.onlineCount > 0).length;
 
   res.set('Cache-Control', 'no-store');
   res.render('reseller/xui', {
@@ -73,7 +79,8 @@ router.get('/', async (req, res) => {
     mobileEngines: xuiAccounts.getAllowedMobileProfiles(reseller)
       .filter((profile) => profile === 'xray' || profile === 'v2ray'),
     accounts: accountRows,
-    stats: quota.getResellerStats(reseller),
+    stats: quota.getResellerStats(reseller, onlineXuiEmails),
+    onlineXuiClientCount,
     inbounds,
     vlessInbounds,
     connectionError,

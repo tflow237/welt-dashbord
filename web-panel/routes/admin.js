@@ -31,23 +31,30 @@ router.get('/live-usage', async (req, res) => {
   if (xuiAccounts.countManagedClients() > 0 && !xuiAccounts.isConfigured()) {
     return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
   }
+  let onlineXuiEmails = new Set();
   if (xuiAccounts.isConfigured()) {
     try {
       await xuiAccounts.refreshUsage();
+      if (xuiAccounts.countManagedClients() > 0) {
+        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+      }
     } catch (error) {
       return res.status(503).json({ error: error.message });
     }
   }
   const resellers = db.prepare('SELECT * FROM resellers ORDER BY created_at DESC').all();
+  const onlineSshCounts = system.getOnlineSshCounts();
   const liveResellers = resellers.map((reseller) => ({
     id: reseller.id,
-    ...quota.getResellerLiveUsage(reseller)
+    maxUsers: reseller.max_users,
+    ...quota.getResellerLiveUsage(reseller, onlineXuiEmails, onlineSshCounts)
   }));
   res.set('Cache-Control', 'no-store');
   res.json({
     consumedTotalGb: liveResellers.reduce((total, reseller) => total + reseller.consumedTotalGb, 0),
-    resellers: liveResellers.map(({ id, consumedTotalGb, dataQuotaGb, remainingQuotaGb }) => ({
-      id, consumedTotalGb, dataQuotaGb, remainingQuotaGb
+    onlineClientCount: liveResellers.reduce((total, reseller) => total + reseller.onlineClientCount, 0),
+    resellers: liveResellers.map(({ id, maxUsers, onlineClientCount, consumedTotalGb, dataQuotaGb, remainingQuotaGb }) => ({
+      id, maxUsers, onlineClientCount, consumedTotalGb, dataQuotaGb, remainingQuotaGb
     })),
     sampledAt: system.getBandwidthSampleTimestamp()
   });
@@ -57,25 +64,45 @@ router.get('/resellers/:id/live-usage', async (req, res) => {
   if (xuiAccounts.countManagedClients() > 0 && !xuiAccounts.isConfigured()) {
     return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
   }
+  let onlineXuiEmails = new Set();
   if (xuiAccounts.isConfigured()) {
     try {
       await xuiAccounts.refreshUsage();
+      if (xuiAccounts.countManagedClients() > 0) {
+        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+      }
     } catch (error) {
       return res.status(503).json({ error: error.message });
     }
   }
   const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
   if (!reseller) return res.status(404).json({ error: 'Reseller introuvable.' });
+  const onlineSshCounts = system.getOnlineSshCounts();
   res.set('Cache-Control', 'no-store');
   res.json({
-    ...quota.getResellerLiveUsage(reseller),
+    ...quota.getResellerLiveUsage(reseller, onlineXuiEmails, onlineSshCounts),
+    maxUsers: reseller.max_users,
     sampledAt: system.getBandwidthSampleTimestamp()
   });
 });
 
 router.get('/', async (req, res) => {
   const resellers = db.prepare('SELECT * FROM resellers ORDER BY created_at DESC').all();
-  const enriched = resellers.map((r) => ({ ...r, stats: quota.getResellerStats(r) }));
+  let onlineXuiEmails = new Set();
+  let xuiSyncWarning = null;
+  if (xuiAccounts.countManagedClients() > 0 && xuiAccounts.isConfigured()) {
+    try {
+      await xuiAccounts.refreshUsage();
+      onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+    } catch (error) {
+      xuiSyncWarning = error.message;
+    }
+  }
+  const onlineSshCounts = system.getOnlineSshCounts();
+  const enriched = resellers.map((r) => ({
+    ...r,
+    stats: quota.getResellerStats(r, onlineXuiEmails, onlineSshCounts)
+  }));
   const activity = audit.recent(null, 10);
   let vlessInbounds = [];
   let xuiInboundError = null;
@@ -90,7 +117,7 @@ router.get('/', async (req, res) => {
   }
   res.render('admin/dashboard', {
     resellers: enriched, protocols: config.PROTOCOLS, mobileProfileTypes: config.MOBILE_PROFILE_TYPES, activity,
-    vlessInbounds, xuiInboundError,
+    vlessInbounds, xuiInboundError, xuiSyncWarning,
     serverMetrics: systemInfo.getServerMetrics(),
     error: req.query.error, success: req.query.success
   });
@@ -179,19 +206,21 @@ router.get('/resellers/:id', async (req, res) => {
   if (!reseller) return res.redirect('/admin?error=Reseller introuvable');
   const hasXuiAccounts = xuiAccounts.listAccounts(reseller.id).length > 0;
   let xuiSyncWarning = null;
+  let onlineXuiEmails = new Set();
   if (hasXuiAccounts) {
     if (!xuiAccounts.isConfigured()) {
       xuiSyncWarning = xuiAccounts.getConfigurationError();
     } else {
       try {
         await xuiAccounts.refreshUsage();
+        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
       } catch (error) {
         xuiSyncWarning = error.message;
       }
     }
   }
   const xuiAccountsForReseller = xuiAccounts.listAccounts(reseller.id);
-  const stats = quota.getResellerStats(reseller);
+  const stats = quota.getResellerStats(reseller, onlineXuiEmails, system.getOnlineSshCounts());
   const clientsWithUsage = stats.clients.map((c) => ({
     ...c,
     usageGb: clientsLib.clientUsageGb(c),
@@ -203,7 +232,7 @@ router.get('/resellers/:id', async (req, res) => {
     type: 'xui',
     identifier: account.email,
     usageGb: Number(account.usage_gb) || 0,
-    onlineCount: 0,
+    onlineCount: onlineXuiEmails.has(account.email.toLowerCase()) ? 1 : 0,
     connectionInfo: []
   })));
   const deletedClients = clientsLib.getDeletedClients(reseller.id);

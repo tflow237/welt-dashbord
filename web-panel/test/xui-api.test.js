@@ -197,6 +197,34 @@ test('XUI API reads clients and traffic from the inbound list endpoint', async (
   }]);
 });
 
+test('XUI API reads online clients from the inbound onlines endpoint', async () => {
+  let captured;
+  const api = createXuiApi({
+    baseUrl: 'https://xui.example.com:8443/private-path',
+    allowedHosts: 'xui.example.com',
+    username: 'admin',
+    password: 'secret',
+    fetchImpl: async (url, options) => {
+      captured = { url: String(url), options };
+      if (String(url).endsWith('/private-path/login')) {
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { 'Set-Cookie': '3x-ui=session; Path=/; HttpOnly' }
+        });
+      }
+      return new Response(JSON.stringify({
+        success: true,
+        obj: ['Client@Example.test', 'client@example.test', '']
+      }), { status: 200 });
+    }
+  });
+
+  assert.deepEqual(await api.listOnlineClients(), ['client@example.test']);
+  assert.equal(captured.url, 'https://xui.example.com:8443/private-path/panel/api/inbounds/onlines');
+  assert.equal(captured.options.method, 'POST');
+  assert.equal(captured.options.headers.Cookie, '3x-ui=session');
+});
+
 test('XUI API creates clients through the native inbound endpoint', async () => {
   let captured;
   const api = createXuiApi({

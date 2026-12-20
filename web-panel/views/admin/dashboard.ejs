@@ -13,6 +13,7 @@
 
     <% if (error) { %><div class="alert error"><%= error %></div><% } %>
     <% if (success) { %><div class="alert success"><%= success %></div><% } %>
+    <% if (xuiSyncWarning) { %><div class="alert"><b><%= t('xui.reseller.sync_warning') %></b><div><%= xuiSyncWarning %></div></div><% } %>
 
     <div class="stat-grid">
       <div class="stat-card">
@@ -29,7 +30,7 @@
       </div>
       <div class="stat-card">
         <div class="stat-label"><%= t('dash.admin.stat.online_total') %></div>
-        <div class="stat-value accent"><%= resellers.reduce((a, r) => a + r.stats.onlineClientCount, 0) %> / <%= resellers.reduce((a, r) => a + r.max_users, 0) %></div>
+        <div class="stat-value accent"><span data-live-online-total><%= resellers.reduce((a, r) => a + r.stats.onlineClientCount, 0) %></span> / <%= resellers.reduce((a, r) => a + r.max_users, 0) %></div>
       </div>
       <div class="stat-card">
         <div class="stat-label"><%= t('dash.admin.stat.quota_total') %></div>
@@ -156,7 +157,7 @@
           <tr data-live-reseller-id="<%= r.id %>" data-live-reseller-quota="<%= r.data_quota_gb == null ? '' : r.data_quota_gb %>" data-live-reseller-unlimited="<%= r.data_quota_gb == null ? '1' : '0' %>" data-live-unlimited-label="<%= t('common.unlimited') %>">
             <td><a href="/admin/resellers/<%= r.id %>"><b><%= r.username %></b></a></td>
             <td><span class="pill <%= r.status %>"><%= r.status === 'active' ? t('common.status.active') : (r.status === 'locked_manual' ? t('common.status.locked_manual') : t('common.status.locked_expired')) %></span></td>
-            <td class="mono"><%= r.stats.onlineClientCount %> / <%= r.max_users %></td>
+            <td class="mono"><span data-live-reseller-online-count><%= r.stats.onlineClientCount %></span> / <%= r.max_users %></td>
             <td class="mono" data-live-reseller-total>
               <% if (r.data_quota_gb == null) { %><%= fmtData(r.stats.consumedTotalGb) %> / <%= t('common.unlimited') %><% } else { %>
                 <%= fmtData(r.stats.consumedTotalGb) %> / <%= fmtData(r.data_quota_gb) %>

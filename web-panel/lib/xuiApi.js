@@ -284,6 +284,14 @@ function createXuiApi({
     });
   }
 
+  async function listOnlineClients() {
+    const emails = await request('POST', 'inbounds/onlines');
+    if (!Array.isArray(emails) || emails.some((email) => typeof email !== 'string')) {
+      throw new Error('Réponse 3x-ui invalide : liste des clients en ligne attendue.');
+    }
+    return [...new Set(emails.map((email) => email.trim().toLowerCase()).filter(Boolean))];
+  }
+
   async function createClient({ client, inboundIds }) {
     const ids = [].concat(inboundIds || []).map(Number);
     if (ids.length !== 1 || !Number.isSafeInteger(ids[0]) || ids[0] < 1) {
@@ -360,6 +368,7 @@ function createXuiApi({
     deleteInbound: (id) => request('POST', `inbounds/del/${encodeURIComponent(id)}`),
     setInboundEnabled: (id, enabled) => request('POST', `inbounds/setEnable/${encodeURIComponent(id)}`, { enable: enabled }),
     listClients,
+    listOnlineClients,
     createClient,
     updateClient,
     deleteClient,

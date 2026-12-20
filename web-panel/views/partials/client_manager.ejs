@@ -132,7 +132,7 @@
            const clientRowKey = c.type === 'xui' ? 'xui-' + c.id : String(c.id);
            const clientActionBase = c.type === 'xui' ? xuiClientBase : clientBase;
       %>
-      <tr data-client-filter-row="<%= clientRowKey %>" data-client-filter-identifier="<%= c.identifier %>" data-client-filter-type="<%= c.type %>" data-client-filter-status="<%= c.status %>" data-client-filter-online="<%= c.type === 'ssh' && c.onlineCount > 0 ? '1' : '0' %>"<% if (c.type === 'ssh' || c.type === 'xui') { %> data-live-client-id="<%= clientRowKey %>"<% } %>>
+      <tr data-client-filter-row="<%= clientRowKey %>" data-client-filter-identifier="<%= c.identifier %>" data-client-filter-type="<%= c.type %>" data-client-filter-status="<%= c.status %>" data-client-filter-online="<%= (c.type === 'ssh' || c.type === 'xui') && c.onlineCount > 0 ? '1' : '0' %>"<% if (c.type === 'ssh' || c.type === 'xui') { %> data-live-client-id="<%= clientRowKey %>"<% } %>>
         <td class="mono">
           <%= c.identifier %>
           <div class="quota-text"><%= c.mobile_id_hash ? t('clients.mobile_linked') : t('clients.mobile_not_linked') %></div>
@@ -141,7 +141,16 @@
         <td><span class="pill <%= c.status === 'missing_remote' ? 'locked_manual' : c.status %>">
           <%= { active: t('clients.status.active'), locked_manual: t('clients.status.locked_manual'), locked_expired: t('clients.status.locked_expired'), locked_reseller: t('clients.status.locked_reseller'), missing_remote: t('xui.reseller.missing_remote') }[c.status] || c.status %>
         </span></td>
-        <td class="mono"><%= c.type === 'ssh' ? ((c.onlineCount || 0) + ' / ' + c.max_connections) : '—' %></td>
+        <td class="mono">
+          <% if (c.type === 'ssh') { %>
+            <span data-live-ssh-online-count><%= (c.onlineCount || 0) + ' / ' + c.max_connections %></span>
+          <% } else if (c.type === 'xui') { %>
+            <span class="pill <%= c.onlineCount > 0 ? 'active' : 'locked_manual' %>"
+                  data-live-xui-online-state
+                  data-online-label="<%= t('clients.connection_online') %>"
+                  data-offline-label="<%= t('clients.connection_offline') %>"><%= c.onlineCount > 0 ? t('clients.connection_online') : t('clients.connection_offline') %></span>
+          <% } else { %>—<% } %>
+        </td>
         <td class="mono">
           <%= c.quota_gb == null ? t('common.unlimited') : fmtData(c.quota_gb) %>
           <% if (c.usageGb != null) { %>

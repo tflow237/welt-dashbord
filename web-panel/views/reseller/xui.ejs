@@ -1,7 +1,7 @@
 <%- include('../partials/head', { title: t('xui.reseller.title') + ' — TFLOW' }) %>
 <div class="shell">
   <%- include('../partials/sidebar', { role: 'reseller' }) %>
-  <div class="main">
+  <div class="main" data-live-usage-url="/reseller/live-usage">
     <div class="topbar">
       <div>
         <h1 class="page-title"><%= t('xui.reseller.title') %></h1>
@@ -23,6 +23,10 @@
         <div class="stat-card">
           <div class="stat-label"><%= t('xui.reseller.clients') %></div>
           <div class="stat-value"><%= accounts.length %></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><%= t('xui.reseller.online_clients') %></div>
+          <div class="stat-value" data-live-online-xui-count><%= onlineXuiClientCount %></div>
         </div>
         <div class="stat-card">
           <div class="stat-label"><%= t('reseller_dash.stat.quota_consumed') %></div>
@@ -90,11 +94,11 @@
           <div class="table-scroll">
             <table>
               <thead>
-                <tr><th><%= t('xui.reseller.email') %></th><th><%= t('xui.reseller.inbounds') %></th><th><%= t('clients.th.status') %></th><th><%= t('clients.th.quota') %></th><th><%= t('clients.th.expiry') %></th><th></th></tr>
+                <tr><th><%= t('xui.reseller.email') %></th><th><%= t('xui.reseller.inbounds') %></th><th><%= t('clients.th.status') %></th><th><%= t('clients.filter.online') %></th><th><%= t('clients.th.quota') %></th><th><%= t('clients.th.expiry') %></th><th></th></tr>
               </thead>
               <tbody>
                 <% accounts.forEach((account) => { %>
-                  <tr>
+                  <tr data-live-client-id="xui-<%= account.id %>">
                     <td class="mono">
                       <%= account.email %>
                       <div class="quota-text"><%= account.mobile_id_hash ? t('clients.mobile_linked') : t('clients.mobile_not_linked') %></div>
@@ -107,6 +111,10 @@
                       locked_reseller: t('clients.status.locked_reseller'),
                       missing_remote: t('xui.reseller.missing_remote')
                     })[account.status] || account.status %></span></td>
+                    <td><span class="pill <%= account.onlineCount > 0 ? 'active' : 'locked_manual' %>"
+                              data-live-xui-online-state
+                              data-online-label="<%= t('clients.connection_online') %>"
+                              data-offline-label="<%= t('clients.connection_offline') %>"><%= account.onlineCount > 0 ? t('clients.connection_online') : t('clients.connection_offline') %></span></td>
                     <td class="xui-quota-cell">
                       <% if (account.quota_gb == null) { %>
                         <span><%= t('common.unlimited') %></span>
@@ -145,7 +153,7 @@
                     </td>
                   </tr>
                   <tr id="xui-edit-<%= account.id %>" class="hidden-edit">
-                    <td colspan="6" class="detail-row-cell">
+                    <td colspan="7" class="detail-row-cell">
                       <form method="POST" action="/reseller/xui/clients/<%= account.id %>/edit">
                         <div class="grid-2">
                           <div><label><%= t('xui.reseller.quota') %></label><input type="number" name="quotaGb" min="1" step="1" value="<%= account.quota_gb == null ? '' : account.quota_gb %>"></div>

@@ -27,19 +27,22 @@ router.get('/live-usage', async (req, res) => {
   const xuiCount = db.prepare(
     'SELECT COUNT(*) AS count FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
   ).get(reseller.id).count;
+  let onlineXuiEmails = new Set();
   if (xuiCount > 0) {
     if (!xuiAccounts.isConfigured()) {
       return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
     }
     try {
       await xuiAccounts.refreshUsage();
+      onlineXuiEmails = await xuiAccounts.getOnlineEmails();
     } catch (error) {
       return res.status(503).json({ error: error.message });
     }
   }
   res.set('Cache-Control', 'no-store');
   res.json({
-    ...quota.getResellerLiveUsage(reseller),
+    ...quota.getResellerLiveUsage(reseller, onlineXuiEmails, system.getOnlineSshCounts()),
+    maxUsers: reseller.max_users,
     sampledAt: system.getBandwidthSampleTimestamp()
   });
 });
@@ -49,19 +52,21 @@ router.get('/', async (req, res) => {
   if (!reseller) return res.redirect('/login');
   const hasXuiAccounts = xuiAccounts.listAccounts(reseller.id).length > 0;
   let xuiSyncWarning = null;
+  let onlineXuiEmails = new Set();
   if (hasXuiAccounts) {
     if (!xuiAccounts.isConfigured()) {
       xuiSyncWarning = xuiAccounts.getConfigurationError();
     } else {
       try {
         await xuiAccounts.refreshUsage();
+        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
       } catch (error) {
         xuiSyncWarning = error.message;
       }
     }
   }
   const xuiAccountsForReseller = xuiAccounts.listAccounts(reseller.id);
-  const stats = quota.getResellerStats(reseller);
+  const stats = quota.getResellerStats(reseller, onlineXuiEmails, system.getOnlineSshCounts());
   const clients = stats.clients.map((c) => ({
     ...c,
     usageGb: clientsLib.clientUsageGb(c),
@@ -73,7 +78,7 @@ router.get('/', async (req, res) => {
     type: 'xui',
     identifier: account.email,
     usageGb: Number(account.usage_gb) || 0,
-    onlineCount: 0,
+    onlineCount: onlineXuiEmails.has(account.email.toLowerCase()) ? 1 : 0,
     connectionInfo: []
   })));
   const deletedClients = clientsLib.getDeletedClients(reseller.id);
