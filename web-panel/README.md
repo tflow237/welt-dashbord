@@ -140,8 +140,9 @@ calculations, and checked by the existing two-minute enforcement cycle. Admins
 can also enable or disable inbounds without editing their protocol settings.
 Clients created directly in 3x-ui can be assigned from **Tunnels 3x-ui** using
 the admin's comment-group preview and explicit import confirmation. The comment
-is used as the reseller name; imported client identifiers, quotas, usage, expiry,
-and inbound assignments are preserved.
+is used to group clients and as the default reseller name; admins can choose a
+different TFLOW name to avoid collisions across panels. Imported client
+identifiers, quotas, usage, expiry, and inbound assignments are preserved.
 
 VLESS accounts also support private data-usage links from the **⋮** actions
 menu. Create or renew a link, copy the same active link again later, or revoke

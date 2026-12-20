@@ -243,6 +243,85 @@ test('import requires case-insensitive reseller name collisions to be selected s
   );
 });
 
+test('import can use a custom reseller name to avoid a collision on another panel', async () => {
+  const resellerCount = resellerRows.length;
+  const clientCount = clientRows.length;
+  const savedNextResellerId = nextResellerId;
+  const savedNextClientId = nextClientId;
+  resellerRows.push({
+    id: 900,
+    username: 'Fabrice',
+    protocols: '["xui"]',
+    mobile_profiles_json: '["xray"]',
+    data_quota_gb: 10,
+    max_users: 10,
+    xui_panel_id: 'panel2'
+  });
+  api.listInbounds = async () => [
+    { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }
+  ];
+  api.listClients = async () => [
+    {
+      email: 'fabrice-client',
+      uuid: validUuid,
+      protocol: 'vless',
+      inboundId: 12,
+      comment: 'Fabrice',
+      totalGB: 5 * (1024 ** 3),
+      traffic: { up: 0, down: 0 }
+    }
+  ];
+
+  try {
+    const [preview] = await xuiAccounts.getResellerImportPreview('default');
+    assert.equal(preview.canImport, false);
+    assert.equal(preview.canRename, true);
+
+    const result = await xuiAccounts.importResellersByComment(
+      ['Fabrice'],
+      { type: 'admin', name: 'admin' },
+      'default',
+      { Fabrice: 'Fabrice-Gabon' }
+    );
+    assert.deepEqual(result, { importedResellers: 1, importedClients: 1 });
+    const importedReseller = resellerRows.find((row) => row.username === 'Fabrice-Gabon');
+    assert.ok(importedReseller);
+    assert.equal(importedReseller.xui_panel_id, 'default');
+    assert.equal(resellerRows.find((row) => row.id === 900).xui_panel_id, 'panel2');
+    assert.equal(clientRows.find((row) => row.email === 'fabrice-client').reseller_id, importedReseller.id);
+  } finally {
+    resellerRows.length = resellerCount;
+    clientRows.length = clientCount;
+    nextResellerId = savedNextResellerId;
+    nextClientId = savedNextClientId;
+  }
+});
+
+test('import rejects duplicate custom reseller names across selected groups', async () => {
+  api.listInbounds = async () => [
+    { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }
+  ];
+  api.listClients = async () => ['Fabrice', 'Airtel'].map((comment, index) => ({
+    email: `client-${index}`,
+    uuid: validUuid,
+    protocol: 'vless',
+    inboundId: 12,
+    comment,
+    totalGB: 5 * (1024 ** 3),
+    traffic: { up: 0, down: 0 }
+  }));
+
+  await assert.rejects(
+    xuiAccounts.importResellersByComment(
+      ['Fabrice', 'Airtel'],
+      { type: 'admin', name: 'admin' },
+      'default',
+      { Fabrice: 'Shared', Airtel: 'shared' }
+    ),
+    /nom TFLOW différent/
+  );
+});
+
 test('confirmed comment import creates a locked reseller and preserves XUI account data', async () => {
   api.listInbounds = async () => [
     { id: 12, remark: 'VLESS TLS', port: 443, protocol: 'vless', enable: true }

@@ -28,6 +28,25 @@ function getPanelId(value) {
   return panelId;
 }
 
+function getImportNameOverrides(body) {
+  const sourceComments = [].concat(body.sourceComments || []);
+  const targetNames = [].concat(body.targetNames || []);
+  if (sourceComments.length !== targetNames.length) {
+    throw new Error('Les noms de revendeurs soumis ne correspondent plus à l’aperçu. Recharge la prévisualisation.');
+  }
+  const overrides = Object.create(null);
+  for (let index = 0; index < sourceComments.length; index += 1) {
+    const source = sourceComments[index];
+    const target = targetNames[index];
+    if (typeof source !== 'string' || typeof target !== 'string'
+      || Object.prototype.hasOwnProperty.call(overrides, source)) {
+      throw new Error('Les noms de revendeurs soumis sont invalides.');
+    }
+    overrides[source] = target;
+  }
+  return overrides;
+}
+
 function redirectXuiPage(req, res, key, message, panelId = req.body.panelId) {
   const panelQuery = panelId ? `panelId=${encodeURIComponent(panelId)}&` : '';
   res.redirect(`/admin/xui?${panelQuery}${key}=${encodeURIComponent(message)}`);
@@ -133,10 +152,11 @@ router.post('/import-resellers', async (req, res) => {
   let panelId;
   try {
     panelId = getPanelId(req.body.panelId);
+    const nameOverrides = getImportNameOverrides(req.body);
     const result = await xuiAccounts.importResellersByComment(req.body.comments, {
       type: 'admin',
       name: req.session.username
-    }, panelId);
+    }, panelId, nameOverrides);
     const message = `${result.importedResellers} revendeur(s) créé(s), ${result.importedClients} compte(s) importé(s). Les nouveaux revendeurs doivent recevoir un mot de passe depuis leur fiche admin.`;
     res.redirect('/admin/xui/import-preview?panelId=' + encodeURIComponent(panelId) + '&success=' + encodeURIComponent(message));
   } catch (error) {

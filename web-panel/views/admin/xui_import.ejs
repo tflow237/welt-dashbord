@@ -46,19 +46,18 @@
                 <% groups.forEach((group, index) => { %>
                   <tr>
                     <td>
-                      <% if (group.canImport) { %>
-                        <input type="checkbox" name="comments" value="<%= group.username %>" id="import-<%= index %>">
+                      <% if (group.canImport || group.canRename) { %>
+                        <input type="checkbox" name="comments" value="<%= group.username %>" id="import-<%= index %>" aria-label="Importer le groupe <%= group.username %>">
                       <% } else { %>
                         <span class="pill locked_manual">Bloqué</span>
                       <% } %>
                     </td>
                     <td>
-                      <% if (group.canImport) { %>
-                        <label for="import-<%= index %>"><b><%= group.username %></b></label>
-                      <% } else { %>
-                        <b><%= group.username %></b>
-                      <% } %>
-                      <div class="quota-text"><%= group.existingReseller ? 'Revendeur existant' : 'Nouveau revendeur (accès en attente)' %></div>
+                      <input type="hidden" name="sourceComments" value="<%= group.username %>">
+                      <div class="quota-text">Commentaire 3x-ui : <b><%= group.username %></b></div>
+                      <label for="target-name-<%= index %>">Nom du revendeur dans TFLOW</label>
+                      <input id="target-name-<%= index %>" name="targetNames" value="<%= group.targetUsername %>" maxlength="64" required>
+                      <div class="quota-text"><%= group.existingReseller ? `Revendeur existant : ${group.existingReseller}` : 'Nouveau revendeur (accès en attente)' %></div>
                     </td>
                     <td>
                       <%= group.clients.length %> détecté(s), <%= group.newClientCount %> à importer
@@ -82,6 +81,9 @@
                         <ul><% group.errors.forEach((message) => { %><li><%= message %></li><% }) %></ul>
                       <% } else { %>
                         <span class="pill active">Prêt à importer</span>
+                      <% } %>
+                      <% if (group.canRename) { %>
+                        <div class="quota-text">Tu peux choisir un autre nom TFLOW pour éviter cette collision.</div>
                       <% } %>
                     </td>
                   </tr>

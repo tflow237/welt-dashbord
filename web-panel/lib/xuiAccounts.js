@@ -317,7 +317,7 @@ function expiryDateFromXui(value) {
   return date.toISOString().slice(0, 10);
 }
 
-function getResellerImportPreview(panelId = 'default') {
+function getResellerImportPreview(panelId = 'default', nameOverrides = {}) {
   assertConfigured(panelId);
   const panelApi = panels.getApi(panelId);
   return panelApi.listClients().then((remoteClients) => {
@@ -391,16 +391,24 @@ function getResellerImportPreview(panelId = 'default') {
           if (count > 1) group.errors.push(`Le compte ${email} apparaît dans plusieurs inbounds et ne peut pas être importé comme un seul compte.`);
         }
 
-        const exactReseller = exactResellerByUsername.get(group.username) || null;
-        const foldedReseller = foldedResellerNames.get(group.username.toLowerCase()) || null;
-        if (!/^[\p{L}\p{N}_. -]{1,64}$/u.test(group.username)) {
-          group.errors.push('Le commentaire doit contenir 1 à 64 lettres, chiffres, espaces, points, tirets ou tirets bas pour être un nom de revendeur.');
+        const targetUsername = Object.prototype.hasOwnProperty.call(nameOverrides, group.username)
+          ? nameOverrides[group.username]
+          : group.username;
+        const nameErrors = [];
+        const exactReseller = typeof targetUsername === 'string'
+          ? exactResellerByUsername.get(targetUsername) || null
+          : null;
+        const foldedReseller = typeof targetUsername === 'string'
+          ? foldedResellerNames.get(targetUsername.toLowerCase()) || null
+          : null;
+        if (typeof targetUsername !== 'string' || !/^[\p{L}\p{N}_. -]{1,64}$/u.test(targetUsername)) {
+          nameErrors.push('Le nom TFLOW doit contenir 1 à 64 lettres, chiffres, espaces, points, tirets ou tirets bas.');
         }
-        if (group.username !== group.username.trim()) {
-          group.errors.push('Le commentaire ne peut pas commencer ou finir par un espace.');
+        if (typeof targetUsername === 'string' && targetUsername !== targetUsername.trim()) {
+          nameErrors.push('Le nom TFLOW ne peut pas commencer ou finir par un espace.');
         }
         if (!exactReseller && foldedReseller) {
-          group.errors.push(`Collision de nom avec le revendeur existant "${foldedReseller.username}".`);
+          nameErrors.push(`Collision de nom avec le revendeur existant "${foldedReseller.username}".`);
         }
 
         const existingIds = new Set(group.inboundIds);
@@ -428,16 +436,16 @@ function getResellerImportPreview(panelId = 'default') {
 
         if (exactReseller) {
           if (getPanelId(exactReseller) !== panelId) {
-            group.errors.push(`Le revendeur "${exactReseller.username}" est attribué à un autre panel XUI.`);
+            nameErrors.push(`Le revendeur "${exactReseller.username}" est attribué à un autre panel XUI.`);
           }
           const protocols = JSON.parse(exactReseller.protocols || '[]');
           if (!protocols.includes('xui')) {
-            group.errors.push(`Le revendeur "${exactReseller.username}" n’a pas accès au protocole XUI.`);
+            nameErrors.push(`Le revendeur "${exactReseller.username}" n’a pas accès au protocole XUI.`);
           }
           const stats = quota.getResellerStats(exactReseller);
           const activeCount = stats.activeClientCount || 0;
           if (activeCount + newClients.length > exactReseller.max_users) {
-            group.errors.push(`La limite utilisateurs de "${exactReseller.username}" est insuffisante pour importer les comptes.`);
+            nameErrors.push(`La limite utilisateurs de "${exactReseller.username}" est insuffisante pour importer les comptes.`);
           }
           const importedQuota = newClients.reduce((sum, client) => {
             const bytes = Number(client.totalGB) || 0;
@@ -446,13 +454,15 @@ function getResellerImportPreview(panelId = 'default') {
           const hasUnlimitedAccount = newClients.some((client) => !(Number(client.totalGB) > 0));
           if (exactReseller.data_quota_gb != null
             && (hasUnlimitedAccount || stats.totalCommittedGb + importedQuota > exactReseller.data_quota_gb)) {
-            group.errors.push(`Le quota total de "${exactReseller.username}" est insuffisant pour importer les comptes.`);
+            nameErrors.push(`Le quota total de "${exactReseller.username}" est insuffisant pour importer les comptes.`);
           }
         }
 
         group.errors = [...new Set(group.errors)];
+        const errors = [...new Set([...group.errors, ...nameErrors])];
         return {
           ...group,
+          targetUsername: typeof targetUsername === 'string' ? targetUsername : '',
           clientSummaries,
           inboundLabels: [...existingIds].map((id) => {
             const inbound = inboundById.get(id);
@@ -460,24 +470,35 @@ function getResellerImportPreview(panelId = 'default') {
           }),
           existingReseller: exactReseller ? exactReseller.username : null,
           newClientCount: newClients.length,
-          canImport: group.errors.length === 0 && (exactReseller ? true : newClients.length > 0)
+          errors,
+          canRename: group.errors.length === 0 && nameErrors.length > 0 && newClients.length > 0,
+          canImport: errors.length === 0 && (exactReseller ? true : newClients.length > 0)
         };
       });
     });
   });
 }
 
-async function importResellersByComment(comments, actor, panelId = 'default') {
+async function importResellersByComment(comments, actor, panelId = 'default', nameOverrides = {}) {
   const selected = [...new Set([].concat(comments || []).filter((value) => typeof value === 'string'))];
   if (!selected.length) throw new Error('Sélectionne au moins un commentaire à importer.');
-  const preview = await getResellerImportPreview(panelId);
+  if (!nameOverrides || typeof nameOverrides !== 'object' || Array.isArray(nameOverrides)) {
+    throw new Error('Les noms de revendeurs soumis sont invalides.');
+  }
+  const preview = await getResellerImportPreview(panelId, nameOverrides);
   const byUsername = new Map(preview.map((group) => [group.username, group]));
   const selectedGroups = selected.map((username) => byUsername.get(username));
   if (selectedGroups.some((group) => !group)) {
     throw new Error('La liste des commentaires a changé depuis l’aperçu. Recharge la prévisualisation.');
   }
+  if (Object.keys(nameOverrides).some((username) => !byUsername.has(username))) {
+    throw new Error('La liste des commentaires a changé depuis l’aperçu. Recharge la prévisualisation.');
+  }
   if (new Set(selected.map((username) => username.toLowerCase())).size !== selected.length) {
     throw new Error('Les commentaires sélectionnés ne diffèrent que par la casse. Importe-les séparément pour éviter deux noms de revendeur ambigus.');
+  }
+  if (new Set(selectedGroups.map((group) => group.targetUsername.toLowerCase())).size !== selectedGroups.length) {
+    throw new Error('Chaque groupe sélectionné doit avoir un nom TFLOW différent, sans tenir compte des majuscules.');
   }
   const invalid = selectedGroups.find((group) => !group.canImport);
   if (invalid) {
@@ -488,7 +509,7 @@ async function importResellersByComment(comments, actor, panelId = 'default') {
     let importedResellers = 0;
     let importedClients = 0;
     for (const group of selectedGroups) {
-      let reseller = db.prepare('SELECT * FROM resellers WHERE username = ?').get(group.username);
+      let reseller = db.prepare('SELECT * FROM resellers WHERE username = ?').get(group.targetUsername);
       if (!reseller) {
         const resellerQuota = group.clients.reduce((sum, client) => {
           const bytes = Number(client.totalGB) || 0;
@@ -502,7 +523,7 @@ async function importResellersByComment(comments, actor, panelId = 'default') {
             status, notes
           ) VALUES (?, ?, ?, ?, '["xui"]', ?, ?, '["xray"]', 1, 'active', ?)
         `).run(
-          group.username,
+          group.targetUsername,
           bcrypt.hashSync(randomPassword, 10),
           resellerQuota,
           Math.max(1, group.clients.length),
@@ -559,7 +580,7 @@ async function importResellersByComment(comments, actor, panelId = 'default') {
         importedClients += 1;
       }
       audit.log(actor.type, actor.name, 'xui_reseller_import',
-        `Import de ${group.clients.length} client(s) 3x-ui sous "${group.username}"`, reseller.id);
+        `Import de ${group.clients.length} client(s) 3x-ui sous "${group.targetUsername}"`, reseller.id);
     }
     return { importedResellers, importedClients };
   })();
