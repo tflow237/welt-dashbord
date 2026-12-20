@@ -8,6 +8,7 @@ const connectionInfo = require('../lib/connectionInfo');
 const config = require('../config');
 const system = require('../lib/system');
 const mobileProfileStore = require('../lib/mobileProfileStore');
+const usageShare = require('../lib/usageShare');
 const xuiAccounts = require('../lib/xuiAccounts');
 const { requireAdmin } = require('../middleware/auth');
 
@@ -249,10 +250,13 @@ router.get('/resellers/:id', async (req, res) => {
     xuiInboundError = xuiAccounts.getConfigurationError();
   }
 
+  const generatedUsageLink = req.session.generatedUsageLink || null;
+  delete req.session.generatedUsageLink;
   res.render('admin/reseller_detail', {
     reseller, stats, clients: clientsWithUsage, deletedClients, activity, protocols: config.PROTOCOLS,
     mobileProfileTypes: config.MOBILE_PROFILE_TYPES,
     xuiSyncWarning,
+    generatedUsageLink,
     xuiMobileEngines: xuiAccounts.getAllowedMobileProfiles(reseller)
       .filter((profile) => profile === 'xray' || profile === 'v2ray'),
     vlessInbounds, xuiInboundError,
@@ -367,7 +371,11 @@ router.post('/change-password', (req, res) => {
 router.post('/resellers/:id/clients', (req, res) => {
   const resellerId = req.params.id;
   try {
-    clientsLib.createClient(resellerId, req.body, actorFrom(req));
+    const client = clientsLib.createClient(resellerId, req.body, actorFrom(req));
+    req.session.generatedUsageLink = {
+      clientId: client.id,
+      token: client.usageShareToken
+    };
     res.redirect(`/admin/resellers/${resellerId}?success=` + encodeURIComponent('Compte client créé.'));
   } catch (e) {
     res.redirect(`/admin/resellers/${resellerId}?error=` + encodeURIComponent(e.message));
@@ -382,6 +390,52 @@ router.post('/clients/:clientId/edit', (req, res) => {
     res.redirect(`/admin/resellers/${client.reseller_id}?success=` + encodeURIComponent('Client mis à jour.'));
   } catch (e) {
     res.redirect(`/admin/resellers/${client.reseller_id}?error=` + encodeURIComponent(e.message));
+  }
+});
+
+router.post('/clients/:clientId/usage-link', (req, res) => {
+  const client = db.prepare(
+    'SELECT id, reseller_id, expiry_date FROM clients WHERE id = ? AND deleted = 0'
+  ).get(req.params.clientId);
+  if (!client) return res.redirect('/admin?error=' + encodeURIComponent('Compte client introuvable.'));
+  try {
+    if (usageShare.isExpiredDate(client.expiry_date)) {
+      throw new Error('Le compte client est déjà expiré.');
+    }
+    const token = usageShare.rotateForClient(client.id);
+    req.session.generatedUsageLink = { clientId: client.id, token };
+    audit.log(
+      'admin',
+      req.session.username,
+      'client_usage_link_rotate',
+      `Création ou renouvellement du lien de consommation du client #${client.id}`,
+      client.reseller_id
+    );
+    res.redirect(`/admin/resellers/${client.reseller_id}?success=` +
+      encodeURIComponent('Nouveau lien de consommation créé.'));
+  } catch (error) {
+    res.redirect(`/admin/resellers/${client.reseller_id}?error=` + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/revoke-usage-link', (req, res) => {
+  const client = db.prepare(
+    'SELECT id, reseller_id FROM clients WHERE id = ? AND deleted = 0'
+  ).get(req.params.clientId);
+  if (!client) return res.redirect('/admin?error=' + encodeURIComponent('Compte client introuvable.'));
+  try {
+    usageShare.revokeForClient(client.id);
+    audit.log(
+      'admin',
+      req.session.username,
+      'client_usage_link_revoke',
+      `Révocation du lien de consommation du client #${client.id}`,
+      client.reseller_id
+    );
+    res.redirect(`/admin/resellers/${client.reseller_id}?success=` +
+      encodeURIComponent('Lien de consommation révoqué.'));
+  } catch (error) {
+    res.redirect(`/admin/resellers/${client.reseller_id}?error=` + encodeURIComponent(error.message));
   }
 });
 

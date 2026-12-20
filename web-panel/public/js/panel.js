@@ -29,7 +29,6 @@
         btn.setAttribute('aria-label', willShow ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
       });
     });
-    if (onlineStatusChanged) document.dispatchEvent(new Event('live-client-online-status-updated'));
   }
 
   function attachActionMenus() {
@@ -304,6 +303,13 @@
 
     const link = `${window.location.origin}/c/#${token}`;
     input.value = link;
+    const clientId = Number(root.dataset.clientId);
+    const copyInfo = Number.isSafeInteger(clientId) && clientId > 0
+      ? document.getElementById(`copy-${clientId}`)
+      : null;
+    if (copyInfo && !copyInfo.textContent.includes(link)) {
+      copyInfo.textContent = `${copyInfo.textContent.trimEnd()}\n\n🔗 ${root.dataset.copyUsageLabel}: ${link}\n`;
+    }
     button.addEventListener('click', () => {
       const fallbackCopy = () => {
         input.focus();

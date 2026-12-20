@@ -292,6 +292,7 @@ const DICT = {
   'clients.share.revoke_confirm': { fr: 'Révoquer le lien de consommation de ce compte ?', en: 'Revoke this account’s usage link?' },
   'clients.share.created_once': { fr: 'Copiez ce lien maintenant : il ne sera plus affiché. Toute personne qui le possède pourra consulter le nom du compte, sa consommation et son expiration.', en: 'Copy this link now: it will not be shown again. Anyone with it can view the account name, usage, and expiry.' },
   'clients.share.copy': { fr: 'Copier le lien privé', en: 'Copy private link' },
+  'clients.share.link_label': { fr: 'Lien de consommation', en: 'Usage link' },
   'clients.share.copy_error': { fr: 'Copie impossible : sélectionnez le lien pour le copier manuellement.', en: 'Could not copy: select the link and copy it manually.' },
   'clients.btn.change_password': { fr: 'Changer le mot de passe', en: 'Change password' },
   'clients.btn.reset_usage': { fr: 'Réinitialiser la consommation', en: 'Reset usage' },

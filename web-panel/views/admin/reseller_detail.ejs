@@ -18,6 +18,25 @@
     <% if (error) { %><div class="alert error"><%= error %></div><% } %>
     <% if (success) { %><div class="alert success"><%= success %></div><% } %>
     <% if (xuiSyncWarning) { %><div class="alert"><b><%= t('xui.reseller.sync_warning') %></b><div><%= xuiSyncWarning %></div></div><% } %>
+    <% if (generatedUsageLink) { %>
+      <section class="usage-link-created"
+               data-generated-usage-link
+               data-token="<%= generatedUsageLink.token %>"
+               data-client-id="<%= generatedUsageLink.clientId %>"
+               data-copy-usage-label="<%= t('clients.share.link_label') %>"
+               data-copy-label="<%= t('clients.share.copy') %>">
+        <div>
+          <strong><%= t('clients.share.copy') %></strong>
+          <p><%= t('clients.share.created_once') %></p>
+        </div>
+        <div class="usage-link-copy-row">
+          <input type="text" readonly data-generated-usage-url aria-label="<%= t('clients.share.copy') %>">
+          <button type="button" class="btn small"
+                  data-copy-generated-usage-link
+                  data-copy-error-label="<%= t('clients.share.copy_error') %>"><%= t('clients.share.copy') %></button>
+        </div>
+      </section>
+    <% } %>
     <% if (reseller.password_setup_required) { %>
       <div class="alert"><%= t('reseller.setup_pending') %></div>
     <% } %>
@@ -159,7 +178,8 @@
       clients,
       allowedProtocols: protocols.filter(p => JSON.parse(reseller.protocols||'[]').includes(p.key)),
       xuiClientBase: '/admin/xui/clients',
-      xuiMobileEngines
+      xuiMobileEngines,
+      generatedUsageLink
     }) %>
 
     <%- include('../partials/deleted_clients', { deletedClients }) %>

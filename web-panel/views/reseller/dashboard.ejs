@@ -22,6 +22,8 @@
       <section class="usage-link-created"
                data-generated-usage-link
                data-token="<%= generatedUsageLink.token %>"
+               data-client-id="<%= generatedUsageLink.clientId %>"
+               data-copy-usage-label="<%= t('clients.share.link_label') %>"
                data-copy-label="<%= t('clients.share.copy') %>">
         <div>
           <strong><%= t('clients.share.copy') %></strong>
@@ -92,7 +94,8 @@
       allowedProtocols,
       xuiCreateUrl: '/reseller/xui',
       xuiClientBase: '/reseller/xui/clients',
-      xuiMobileEngines
+      xuiMobileEngines,
+      generatedUsageLink
     }) %>
 
     <%- include('../partials/deleted_clients', { deletedClients }) %>

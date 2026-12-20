@@ -21,9 +21,10 @@ share the same files** (`/etc/novaxtunnel/users.db`, `/etc/zivpn/config.json`,
   resellers explicitly authorized for XUI can create, edit, suspend, delete,
   and share their own XUI clients. XUI usage and allocated quotas are included
   in the reseller totals; generated connection links and QR codes stay local.
-- **Private client usage link**: every new account receives a unique,
-  read-only link to its name, metered usage (SSH), quota, and expiry. The link
-  expires with the client account; resellers can create, rotate, or revoke it.
+- **Private client usage link**: admins and resellers can create, rotate, or
+  revoke a unique read-only link to a client's name, metered usage (SSH), quota,
+  and expiry. A newly generated link is shown once and included in the copied
+  connection details. The link expires with the client account.
   The token is random, stored only as a SHA-256 hash in the panel database, and
   is sent in the URL fragment so normal HTTP requests and referrer headers do
   not include it. The public page can refresh while open and offers browser
