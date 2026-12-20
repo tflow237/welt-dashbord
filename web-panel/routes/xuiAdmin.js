@@ -2,6 +2,7 @@ const express = require('express');
 const QRCode = require('qrcode');
 const db = require('../db/database');
 const audit = require('../lib/audit');
+const usageShare = require('../lib/usageShare');
 const xuiAccounts = require('../lib/xuiAccounts');
 const { parseInboundJson, preserveExistingClients, stripInboundStats } = require('../lib/xuiInboundConfig');
 const { requireAdmin } = require('../middleware/auth');
@@ -19,14 +20,38 @@ function getManagedAccount(clientId) {
   return account;
 }
 
+function getPanelId(value) {
+  const panelId = String(value || 'default');
+  if (!xuiAccounts.listPanels().some((panel) => panel.id === panelId)) {
+    throw new Error(`Le panel XUI "${panelId}" n’est pas déclaré dans XUI_PANELS_JSON.`);
+  }
+  return panelId;
+}
+
+function redirectXuiPage(req, res, key, message, panelId = req.body.panelId) {
+  const panelQuery = panelId ? `panelId=${encodeURIComponent(panelId)}&` : '';
+  res.redirect(`/admin/xui?${panelQuery}${key}=${encodeURIComponent(message)}`);
+}
+
 router.get('/', async (req, res) => {
   res.set('Cache-Control', 'no-store');
+  const panelOptions = xuiAccounts.listPanels();
+  const defaultPanelId = panelOptions.find((panel) => panel.id === 'default')?.id
+    || panelOptions[0]?.id || 'default';
+  let panelId;
+  let selectionError = null;
+  try {
+    panelId = getPanelId(req.query.panelId || defaultPanelId);
+  } catch (error) {
+    panelId = defaultPanelId;
+    selectionError = error.message;
+  }
   let inbounds = [];
-  let connectionError = xuiAccounts.getConfigurationError();
+  let connectionError = selectionError || xuiAccounts.getConfigurationError(panelId);
   let syncWarning = null;
   if (!connectionError) {
     try {
-      const rows = await xuiAccounts.listInbounds();
+      const rows = await xuiAccounts.listInbounds(panelId);
       inbounds = rows.map((inbound) => ({
         id: inbound.id,
         remark: inbound.remark,
@@ -36,7 +61,7 @@ router.get('/', async (req, res) => {
         up: inbound.up,
         down: inbound.down,
         total: inbound.total,
-        managedClientsCount: xuiAccounts.countManagedClientsForInbound(inbound.id),
+        managedClientsCount: xuiAccounts.countManagedClientsForInbound(inbound.id, panelId),
         trafficGb: ((Number(inbound.up) || 0) + (Number(inbound.down) || 0)) / (1024 ** 3),
         configJson: JSON.stringify(stripInboundStats(inbound), null, 2)
       }));
@@ -45,7 +70,7 @@ router.get('/', async (req, res) => {
     }
     if (!connectionError) {
       try {
-        await xuiAccounts.refreshUsage();
+        await xuiAccounts.refreshUsage({ panelId });
       } catch (error) {
         syncWarning = error.message;
       }
@@ -54,7 +79,11 @@ router.get('/', async (req, res) => {
 
   res.render('admin/xui', {
     inbounds,
-    managedClientCount: xuiAccounts.countManagedClients(),
+    managedClientCount: db.prepare('SELECT COUNT(*) AS count FROM xui_clients WHERE panel_id = ? AND deleted = 0')
+      .get(panelId).count,
+    panelOptions,
+    panelId,
+    defaultPanelSettings: xuiAccounts.getDefaultPanelSettings(),
     connectionError,
     syncWarning,
     error: req.query.error,
@@ -65,29 +94,40 @@ router.get('/', async (req, res) => {
 router.get('/import-preview', async (req, res) => {
   let groups = [];
   let error = req.query.error || null;
+  const panelOptions = xuiAccounts.listPanels();
+  const defaultPanelId = panelOptions.find((panel) => panel.id === 'default')?.id
+    || panelOptions[0]?.id || 'default';
+  let panelId;
   try {
-    groups = await xuiAccounts.getResellerImportPreview();
+    panelId = getPanelId(req.query.panelId || defaultPanelId);
+    groups = await xuiAccounts.getResellerImportPreview(panelId);
   } catch (previewError) {
     error = previewError.message;
+    panelId = defaultPanelId;
   }
   res.set('Cache-Control', 'no-store');
   res.render('admin/xui_import', {
     groups,
+    panelOptions,
+    panelId,
     error,
     success: req.query.success || null
   });
 });
 
 router.post('/import-resellers', async (req, res) => {
+  let panelId;
   try {
+    panelId = getPanelId(req.body.panelId);
     const result = await xuiAccounts.importResellersByComment(req.body.comments, {
       type: 'admin',
       name: req.session.username
-    });
+    }, panelId);
     const message = `${result.importedResellers} revendeur(s) créé(s), ${result.importedClients} compte(s) importé(s). Les nouveaux revendeurs doivent recevoir un mot de passe depuis leur fiche admin.`;
-    res.redirect('/admin/xui/import-preview?success=' + encodeURIComponent(message));
+    res.redirect('/admin/xui/import-preview?panelId=' + encodeURIComponent(panelId) + '&success=' + encodeURIComponent(message));
   } catch (error) {
-    res.redirect('/admin/xui/import-preview?error=' + encodeURIComponent(error.message));
+    const panelQuery = req.body.panelId ? `panelId=${encodeURIComponent(req.body.panelId)}&` : '';
+    res.redirect(`/admin/xui/import-preview?${panelQuery}error=` + encodeURIComponent(error.message));
   }
 });
 
@@ -168,62 +208,141 @@ router.get('/clients/:clientId/links', async (req, res) => {
   }
 });
 
+router.post('/clients/:clientId/usage-link', (req, res) => {
+  let account;
+  try {
+    account = getManagedAccount(req.params.clientId);
+    const row = db.prepare(
+      'SELECT id, expiry_date FROM xui_clients WHERE id = ? AND deleted = 0'
+    ).get(account.id);
+    if (usageShare.isExpiredDate(row.expiry_date)) {
+      throw new Error('Le compte VLESS est déjà expiré.');
+    }
+    const token = usageShare.rotateForXuiClient(account.id);
+    req.session.generatedUsageLink = { clientId: `xui-${account.id}`, token };
+    audit.log(
+      'admin',
+      req.session.username,
+      'xui_usage_link_rotate',
+      `Création ou renouvellement du lien de consommation du compte VLESS #${account.id}`,
+      account.reseller_id
+    );
+    res.redirect(`/admin/resellers/${account.reseller_id}?success=` + encodeURIComponent('Nouveau lien de consommation créé.'));
+  } catch (error) {
+    const destination = account ? `/admin/resellers/${account.reseller_id}` : '/admin';
+    res.redirect(destination + '?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/copy-usage-link', (req, res) => {
+  let account;
+  try {
+    account = getManagedAccount(req.params.clientId);
+    const token = usageShare.getTokenForXuiClient(account.id);
+    if (!token) throw new Error('Aucun lien de consommation actif. Crée un lien avant de le copier.');
+    req.session.generatedUsageLink = { clientId: `xui-${account.id}`, token };
+    res.redirect(`/admin/resellers/${account.reseller_id}?success=` + encodeURIComponent('Lien de consommation prêt à être copié.'));
+  } catch (error) {
+    const destination = account ? `/admin/resellers/${account.reseller_id}` : '/admin';
+    res.redirect(destination + '?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/revoke-usage-link', (req, res) => {
+  let account;
+  try {
+    account = getManagedAccount(req.params.clientId);
+    usageShare.revokeForXuiClient(account.id);
+    audit.log(
+      'admin',
+      req.session.username,
+      'xui_usage_link_revoke',
+      `Révocation du lien de consommation du compte VLESS #${account.id}`,
+      account.reseller_id
+    );
+    res.redirect(`/admin/resellers/${account.reseller_id}?success=` + encodeURIComponent('Lien de consommation révoqué.'));
+  } catch (error) {
+    const destination = account ? `/admin/resellers/${account.reseller_id}` : '/admin';
+    res.redirect(destination + '?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/settings', async (req, res) => {
+  try {
+    const result = await xuiAccounts.saveDefaultPanelSettings(req.body, {
+      type: 'admin',
+      name: req.session.username
+    });
+    const message = result.synced
+      ? `Connexion 3x-ui vérifiée; ${result.inboundCount} inbound(s) détecté(s) et trafic synchronisé.`
+      : `Connexion 3x-ui vérifiée; ${result.inboundCount} inbound(s) détecté(s).`;
+    redirectXuiPage(req, res, 'success', message, 'default');
+  } catch (error) {
+    redirectXuiPage(req, res, 'error', error.message, 'default');
+  }
+});
+
 router.post('/inbounds', async (req, res) => {
   try {
+    const panelId = getPanelId(req.body.panelId);
     const inbound = parseInboundJson(req.body.inbound_json);
-    await xuiAccounts.api.createInbound(inbound);
+    await xuiAccounts.getApi(panelId).createInbound(inbound);
     audit.log('admin', req.session.username, 'xui_inbound_create',
       `Création de l’inbound XUI "${inbound.remark || inbound.tag || inbound.port || 'nouveau'}"`, null);
-    res.redirect('/admin/xui?success=' + encodeURIComponent('Inbound créé dans 3x-ui.'));
+    res.redirect('/admin/xui?panelId=' + encodeURIComponent(panelId) + '&success=' + encodeURIComponent('Inbound créé dans 3x-ui.'));
   } catch (error) {
-    res.redirect('/admin/xui?error=' + encodeURIComponent(error.message));
+    redirectXuiPage(req, res, 'error', error.message);
   }
 });
 
 router.post('/inbounds/:id/edit', async (req, res) => {
   try {
+    const panelId = getPanelId(req.body.panelId);
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('Identifiant inbound invalide.');
     const inbound = parseInboundJson(req.body.inbound_json, id);
-    const existing = await xuiAccounts.api.getInbound(id);
+    const panelApi = xuiAccounts.getApi(panelId);
+    const existing = await panelApi.getInbound(id);
     if (!existing || typeof existing !== 'object') throw new Error('Inbound introuvable dans 3x-ui.');
-    await xuiAccounts.api.updateInbound(id, preserveExistingClients(inbound, existing));
+    await panelApi.updateInbound(id, preserveExistingClients(inbound, existing));
     audit.log('admin', req.session.username, 'xui_inbound_edit',
       `Modification de l’inbound XUI #${id}`, null);
-    res.redirect('/admin/xui?success=' + encodeURIComponent('Configuration inbound mise à jour.'));
+    res.redirect('/admin/xui?panelId=' + encodeURIComponent(panelId) + '&success=' + encodeURIComponent('Configuration inbound mise à jour.'));
   } catch (error) {
-    res.redirect('/admin/xui?error=' + encodeURIComponent(error.message));
+    redirectXuiPage(req, res, 'error', error.message);
   }
 });
 
 router.post('/inbounds/:id/toggle', async (req, res) => {
   try {
+    const panelId = getPanelId(req.body.panelId);
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('Identifiant inbound invalide.');
     if (!['true', 'false'].includes(req.body.enabled)) throw new Error('Action inbound invalide.');
     const enabled = req.body.enabled === 'true';
-    await xuiAccounts.api.setInboundEnabled(id, enabled);
+    await xuiAccounts.getApi(panelId).setInboundEnabled(id, enabled);
     audit.log('admin', req.session.username, 'xui_inbound_toggle',
       `${enabled ? 'Activation' : 'Désactivation'} de l’inbound XUI #${id}`, null);
-    res.redirect('/admin/xui?success=' + encodeURIComponent(`Inbound ${enabled ? 'activé' : 'désactivé'}.`));
+    res.redirect('/admin/xui?panelId=' + encodeURIComponent(panelId) + '&success=' + encodeURIComponent(`Inbound ${enabled ? 'activé' : 'désactivé'}.`));
   } catch (error) {
-    res.redirect('/admin/xui?error=' + encodeURIComponent(error.message));
+    redirectXuiPage(req, res, 'error', error.message);
   }
 });
 
 router.post('/inbounds/:id/delete', async (req, res) => {
   try {
+    const panelId = getPanelId(req.body.panelId);
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('Identifiant inbound invalide.');
-    const managedCount = xuiAccounts.countManagedClientsForInbound(id);
+    const managedCount = xuiAccounts.countManagedClientsForInbound(id, panelId);
     if (managedCount > 0) {
       throw new Error(`Suppression refusée : ${managedCount} compte(s) revendeur utilisent encore cet inbound.`);
     }
-    await xuiAccounts.api.deleteInbound(id);
+    await xuiAccounts.getApi(panelId).deleteInbound(id);
     audit.log('admin', req.session.username, 'xui_inbound_delete', `Suppression de l’inbound XUI #${id}`, null);
-    res.redirect('/admin/xui?success=' + encodeURIComponent('Inbound supprimé.'));
+    res.redirect('/admin/xui?panelId=' + encodeURIComponent(panelId) + '&success=' + encodeURIComponent('Inbound supprimé.'));
   } catch (error) {
-    res.redirect('/admin/xui?error=' + encodeURIComponent(error.message));
+    redirectXuiPage(req, res, 'error', error.message);
   }
 });
 

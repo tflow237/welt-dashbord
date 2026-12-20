@@ -136,7 +136,7 @@ try { runEnforcement(); } catch (e) { console.error('Enforcement error (boot):',
 cron.schedule('*/2 * * * *', () => {
   try { runEnforcement(); } catch (e) { console.error('Enforcement error:', e.message); }
 });
-if (xuiAccounts.isConfigured()) {
+if (xuiAccounts.countManagedClients() > 0) {
   xuiAccounts.runEnforcement().catch((error) => console.error('XUI enforcement error (boot):', error.message));
 }
 cron.schedule('*/2 * * * *', async () => {

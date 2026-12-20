@@ -8,6 +8,7 @@ const originalDb = require.cache[dbPath];
 const originalClients = require.cache[clientsPath];
 let databaseReads = 0;
 let fixture = null;
+let xuiFixture = null;
 let lookupHash = null;
 let updateCalls = [];
 
@@ -16,11 +17,11 @@ require.cache[dbPath] = {
   filename: dbPath,
   loaded: true,
   exports: {
-    prepare: () => ({
+    prepare: (sql) => ({
       get: (hash) => {
         databaseReads += 1;
         lookupHash = hash;
-        return fixture;
+        return sql.includes('FROM xui_clients') ? xuiFixture : fixture;
       },
       run: (...args) => {
         updateCalls.push(args);
@@ -55,14 +56,15 @@ test('share links follow the account expiry date and reject malformed dates', ()
   assert.throws(() => usageShare.isExpiredDate('2026-02-31', '2026-12-16'), /Date d’expiration invalide/);
 });
 
-test('rotating and revoking a link only writes token hashes', () => {
+test('rotating a link stores its hash and encrypted token; revoking clears both', () => {
   updateCalls = [];
   const token = usageShare.rotateForClient(21);
   assert.match(token, /^[a-f0-9]{64}$/);
   assert.equal(updateCalls.length, 1);
-  assert.equal(updateCalls[0][1], 21);
+  assert.equal(updateCalls[0][2], 21);
   assert.equal(updateCalls[0][0], usageShare.hashToken(token));
   assert.notEqual(updateCalls[0][0], token);
+  assert.equal(usageShare.decryptToken(updateCalls[0][1], updateCalls[0][0]), token);
 
   usageShare.revokeForClient(21);
   assert.deepEqual(updateCalls[1], [21]);
@@ -138,6 +140,34 @@ test('public quota snapshot supports unlimited accounts and ZiVPN without exposi
     expiryDate: null
   });
   assert.equal(JSON.stringify(snapshot).includes('secret-zivpn-password'), false);
+});
+
+test('public VLESS snapshot reads only usage fields for the matching private token', () => {
+  const { token, tokenHash } = usageShare.createTokenPair();
+  fixture = null;
+  xuiFixture = {
+    id: 33,
+    email: 'vless-client',
+    quota_gb: 8,
+    usage_gb: 5,
+    expiry_date: '2099-12-31',
+    deleted: 0,
+    mobile_public_key: 'must-not-be-exposed'
+  };
+  databaseReads = 0;
+
+  const snapshot = usageShare.findPublicSnapshot(token, '2099-01-01');
+
+  assert.deepEqual(snapshot, {
+    name: 'vless-client',
+    usedGb: 5,
+    quotaGb: 8,
+    remainingGb: 3,
+    expiryDate: '2099-12-31'
+  });
+  assert.equal(lookupHash, tokenHash);
+  assert.equal(databaseReads, 2);
+  assert.equal(JSON.stringify(snapshot).includes('must-not-be-exposed'), false);
 });
 
 test.after(() => {

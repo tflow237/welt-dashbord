@@ -94,6 +94,26 @@ not supported. A token is preferred where available. Secrets are used only by
 the TFLOW server and are never sent to the browser. Restart `novaxpanel` after
 changing the settings.
 
+For multiple 3x-ui servers, set `XUI_PANELS_JSON` instead of the single-panel
+`XUI_API_*` values. Each panel entry needs a unique lowercase `id`, a display
+`name`, its base `url`, and exact remote `allowedHosts`; provide either `token`
+or `username` and `password`. One reseller is assigned to one panel, selected
+from the admin reseller form. Keep the ID `default` for the legacy panel so
+existing reseller and client records remain attached to it. The admin can
+choose the panel for inbound management and client imports.
+
+The admin **Tunnels 3x-ui** page also lets you configure the `default` panel
+from the browser. It validates the API connection before saving, encrypts the
+credentials in the panel database, and reloads the XUI client immediately
+without a service restart. Web-saved settings override the `default` panel's
+environment values; other entries in `XUI_PANELS_JSON` remain unchanged.
+
+Example (keep this JSON on one line in `.env` and replace all sample secrets):
+
+```dotenv
+XUI_PANELS_JSON=[{"id":"default","name":"Panel principal","url":"https://xui.example.com/base","allowedHosts":["xui.example.com"],"username":"admin","password":"change-me"},{"id":"panel2","name":"Panel secondaire","url":"https://xui2.example.com/base","allowedHosts":["xui2.example.com"],"token":"replace-with-token"}]
+```
+
 Admins use **Tunnels 3x-ui** to review traffic and inbounds and to create,
 update, or remove inbound configurations. The JSON editor supports 3x-ui's
 protocol-specific settings; client records are preserved during inbound edits,
@@ -120,6 +140,13 @@ Clients created directly in 3x-ui can be assigned from **Tunnels 3x-ui** using
 the admin's comment-group preview and explicit import confirmation. The comment
 is used as the reseller name; imported client identifiers, quotas, usage, expiry,
 and inbound assignments are preserved.
+
+VLESS accounts also support private data-usage links from the **⋮** actions
+menu. Create or renew a link, copy the same active link again later, or revoke
+it. Link tokens are hashed for lookup and encrypted at rest so they can be
+copied again; keep `USAGE_LINK_ENCRYPTION_KEY` stable across restarts and
+backups. The same key encrypts XUI credentials saved from the admin interface;
+do not change it without first re-entering those credentials.
 
 ## Mobile Xray/V2Ray profiles and Cloudflare Worker
 

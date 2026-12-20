@@ -16,12 +16,27 @@
       Les commentaires sont regroupés sans synchronisation en arrière-plan. Les revendeurs créés ici n’ont pas de mot de passe utilisable : définissez-le depuis leur fiche admin. Les comptes déjà gérés par un autre revendeur ne seront jamais réattribués.
     </div>
 
+    <% if (panelOptions.length) { %>
+      <form method="GET" action="/admin/xui/import-preview" class="panel" style="display:flex;align-items:end;gap:12px;">
+        <div style="flex:1;">
+          <label>Panel 3x-ui à importer</label>
+          <select name="panelId">
+            <% panelOptions.forEach((panel) => { %>
+              <option value="<%= panel.id %>" <%= panel.id === panelId ? 'selected' : '' %>><%= panel.name %> (<%= panel.id %>)</option>
+            <% }) %>
+          </select>
+        </div>
+        <button class="btn small" type="submit">Afficher</button>
+      </form>
+    <% } %>
+
     <section class="panel">
       <div class="panel-head"><h2>Groupes détectés (<%= groups.length %>)</h2></div>
       <% if (!groups.length) { %>
         <div class="empty-state">Aucun client VLESS avec commentaire n’a été trouvé.</div>
       <% } else { %>
         <form method="POST" action="/admin/xui/import-resellers">
+          <input type="hidden" name="panelId" value="<%= panelId %>">
           <div class="table-scroll">
             <table>
               <thead>

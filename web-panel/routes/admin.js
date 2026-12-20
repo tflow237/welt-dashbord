@@ -19,6 +19,21 @@ function actorFrom(req) {
   return { type: 'admin', name: req.session.username };
 }
 
+async function loadXuiPanelOptions() {
+  return Promise.all(xuiAccounts.listPanels().map(async (panel) => {
+    let error = panel.error || xuiAccounts.getConfigurationError(panel.id);
+    let vlessInbounds = [];
+    if (!error) {
+      try {
+        vlessInbounds = await xuiAccounts.listEnabledVlessInbounds(panel.id);
+      } catch (loadError) {
+        error = loadError.message;
+      }
+    }
+    return { ...panel, error, vlessInbounds };
+  }));
+}
+
 function parseMobileProfiles(input) {
   const selected = [].concat(input || []);
   const allowed = new Set(config.MOBILE_PROFILE_TYPES.map((profile) => profile.key));
@@ -29,16 +44,11 @@ function parseMobileProfiles(input) {
 }
 
 router.get('/live-usage', async (req, res) => {
-  if (xuiAccounts.countManagedClients() > 0 && !xuiAccounts.isConfigured()) {
-    return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
-  }
-  let onlineXuiEmails = new Set();
-  if (xuiAccounts.isConfigured()) {
+  let onlineXuiEmails = new Map();
+  if (xuiAccounts.countManagedClients() > 0) {
     try {
       await xuiAccounts.refreshUsage();
-      if (xuiAccounts.countManagedClients() > 0) {
-        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
-      }
+      onlineXuiEmails = await xuiAccounts.getOnlineEmailsByPanel();
     } catch (error) {
       return res.status(503).json({ error: error.message });
     }
@@ -62,22 +72,24 @@ router.get('/live-usage', async (req, res) => {
 });
 
 router.get('/resellers/:id/live-usage', async (req, res) => {
-  if (xuiAccounts.countManagedClients() > 0 && !xuiAccounts.isConfigured()) {
-    return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
-  }
   let onlineXuiEmails = new Set();
-  if (xuiAccounts.isConfigured()) {
+  const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
+  if (!reseller) return res.status(404).json({ error: 'Reseller introuvable.' });
+  const panelId = xuiAccounts.getPanelId(reseller);
+  const hasXuiClients = db.prepare(
+    'SELECT COUNT(*) AS count FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
+  ).get(reseller.id).count > 0;
+  if (hasXuiClients) {
+    if (!xuiAccounts.isConfigured(panelId)) {
+      return res.status(503).json({ error: xuiAccounts.getConfigurationError(panelId) });
+    }
     try {
-      await xuiAccounts.refreshUsage();
-      if (xuiAccounts.countManagedClients() > 0) {
-        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
-      }
+      await xuiAccounts.refreshUsage({ panelId });
+      onlineXuiEmails = await xuiAccounts.getOnlineEmails(panelId);
     } catch (error) {
       return res.status(503).json({ error: error.message });
     }
   }
-  const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
-  if (!reseller) return res.status(404).json({ error: 'Reseller introuvable.' });
   const onlineSshCounts = system.getOnlineSshCounts();
   res.set('Cache-Control', 'no-store');
   res.json({
@@ -89,12 +101,12 @@ router.get('/resellers/:id/live-usage', async (req, res) => {
 
 router.get('/', async (req, res) => {
   const resellers = db.prepare('SELECT * FROM resellers ORDER BY created_at DESC').all();
-  let onlineXuiEmails = new Set();
+  let onlineXuiEmails = new Map();
   let xuiSyncWarning = null;
-  if (xuiAccounts.countManagedClients() > 0 && xuiAccounts.isConfigured()) {
+  if (xuiAccounts.countManagedClients() > 0) {
     try {
       await xuiAccounts.refreshUsage();
-      onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+      onlineXuiEmails = await xuiAccounts.getOnlineEmailsByPanel();
     } catch (error) {
       xuiSyncWarning = error.message;
     }
@@ -105,20 +117,11 @@ router.get('/', async (req, res) => {
     stats: quota.getResellerStats(r, onlineXuiEmails, onlineSshCounts)
   }));
   const activity = audit.recent(null, 10);
-  let vlessInbounds = [];
-  let xuiInboundError = null;
-  if (xuiAccounts.isConfigured()) {
-    try {
-      vlessInbounds = await xuiAccounts.listEnabledVlessInbounds();
-    } catch (error) {
-      xuiInboundError = error.message;
-    }
-  } else {
-    xuiInboundError = xuiAccounts.getConfigurationError();
-  }
+  const xuiPanels = await loadXuiPanelOptions();
   res.render('admin/dashboard', {
     resellers: enriched, protocols: config.PROTOCOLS, mobileProfileTypes: config.MOBILE_PROFILE_TYPES, activity,
-    vlessInbounds, xuiInboundError, xuiSyncWarning,
+    xuiPanels, defaultXuiPanelId: xuiPanels.find((panel) => panel.id === 'default')?.id || xuiPanels[0]?.id || '',
+    xuiSyncWarning,
     serverMetrics: systemInfo.getServerMetrics(),
     error: req.query.error, success: req.query.success
   });
@@ -172,17 +175,21 @@ router.post('/resellers', async (req, res) => {
     const { username, password, max_users, data_quota_gb, expiry_date, notes } = req.body;
     const protocols = [].concat(req.body.protocols || []);
     const mobileProfiles = parseMobileProfiles(req.body.mobileProfiles);
+    const xuiPanelId = String(req.body.xuiPanelId || 'default');
     if (!username || !password) throw new Error('Nom d\'utilisateur et mot de passe requis.');
+    if (!xuiAccounts.listPanels().some((panel) => panel.id === xuiPanelId)) {
+      throw new Error(`Le panel XUI "${xuiPanelId}" n’est pas déclaré dans XUI_PANELS_JSON.`);
+    }
 
     const allowedInboundIds = protocols.includes('xui')
-      ? await xuiAccounts.validateEnabledVlessInboundIds(req.body.inboundIds)
+      ? await xuiAccounts.validateEnabledVlessInboundIds(req.body.inboundIds, { panelId: xuiPanelId })
       : [];
     const hash = bcrypt.hashSync(password, 10);
     const info = db.prepare(`
       INSERT INTO resellers (
         username, password_hash, data_quota_gb, max_users, protocols,
-        allowed_inbound_ids_json, mobile_profiles_json, expiry_date, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        allowed_inbound_ids_json, xui_panel_id, mobile_profiles_json, expiry_date, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       username,
       hash,
@@ -190,6 +197,7 @@ router.post('/resellers', async (req, res) => {
       parseInt(max_users, 10) || 10,
       JSON.stringify(protocols),
       JSON.stringify(allowedInboundIds),
+      xuiPanelId,
       JSON.stringify(mobileProfiles),
       expiry_date || null,
       notes || ''
@@ -205,16 +213,17 @@ router.post('/resellers', async (req, res) => {
 router.get('/resellers/:id', async (req, res) => {
   const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(req.params.id);
   if (!reseller) return res.redirect('/admin?error=Reseller introuvable');
+  const resellerPanelId = xuiAccounts.getPanelId(reseller);
   const hasXuiAccounts = xuiAccounts.listAccounts(reseller.id).length > 0;
   let xuiSyncWarning = null;
   let onlineXuiEmails = new Set();
   if (hasXuiAccounts) {
-    if (!xuiAccounts.isConfigured()) {
-      xuiSyncWarning = xuiAccounts.getConfigurationError();
+    if (!xuiAccounts.isConfigured(resellerPanelId)) {
+      xuiSyncWarning = xuiAccounts.getConfigurationError(resellerPanelId);
     } else {
       try {
-        await xuiAccounts.refreshUsage();
-        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+        await xuiAccounts.refreshUsage({ panelId: resellerPanelId });
+        onlineXuiEmails = await xuiAccounts.getOnlineEmails(resellerPanelId);
       } catch (error) {
         xuiSyncWarning = error.message;
       }
@@ -238,18 +247,7 @@ router.get('/resellers/:id', async (req, res) => {
   })));
   const deletedClients = clientsLib.getDeletedClients(reseller.id);
   const activity = audit.recent(reseller.id, 10);
-  let vlessInbounds = [];
-  let xuiInboundError = null;
-  if (xuiAccounts.isConfigured()) {
-    try {
-      vlessInbounds = await xuiAccounts.listEnabledVlessInbounds();
-    } catch (error) {
-      xuiInboundError = error.message;
-    }
-  } else {
-    xuiInboundError = xuiAccounts.getConfigurationError();
-  }
-
+  const xuiPanels = await loadXuiPanelOptions();
   const generatedUsageLink = req.session.generatedUsageLink || null;
   delete req.session.generatedUsageLink;
   res.render('admin/reseller_detail', {
@@ -259,7 +257,7 @@ router.get('/resellers/:id', async (req, res) => {
     generatedUsageLink,
     xuiMobileEngines: xuiAccounts.getAllowedMobileProfiles(reseller)
       .filter((profile) => profile === 'xray' || profile === 'v2ray'),
-    vlessInbounds, xuiInboundError,
+    xuiPanels, currentXuiPanelId: resellerPanelId,
     error: req.query.error, success: req.query.success
   });
 });
@@ -270,20 +268,31 @@ router.post('/resellers/:id/edit', async (req, res) => {
     const { max_users, data_quota_gb, expiry_date, notes, new_password } = req.body;
     const protocols = [].concat(req.body.protocols || []);
     const mobileProfiles = parseMobileProfiles(req.body.mobileProfiles);
+    const reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(id);
+    if (!reseller) throw new Error('Reseller introuvable.');
+    const xuiPanelId = String(req.body.xuiPanelId || 'default');
+    if (!xuiAccounts.listPanels().some((panel) => panel.id === xuiPanelId)) {
+      throw new Error(`Le panel XUI "${xuiPanelId}" n’est pas déclaré dans XUI_PANELS_JSON.`);
+    }
+    const hasXuiAccounts = xuiAccounts.listAccounts(reseller.id).length > 0;
+    if (hasXuiAccounts && xuiPanelId !== xuiAccounts.getPanelId(reseller)) {
+      throw new Error('Le panel XUI ne peut pas être modifié tant que le revendeur possède des comptes VLESS.');
+    }
     const allowedInboundIds = protocols.includes('xui')
-      ? await xuiAccounts.validateEnabledVlessInboundIds(req.body.inboundIds)
+      ? await xuiAccounts.validateEnabledVlessInboundIds(req.body.inboundIds, { panelId: xuiPanelId })
       : [];
 
     db.prepare(`
       UPDATE resellers
       SET max_users = ?, data_quota_gb = ?, protocols = ?, allowed_inbound_ids_json = ?,
-          mobile_profiles_json = ?, expiry_date = ?, notes = ?
+          xui_panel_id = ?, mobile_profiles_json = ?, expiry_date = ?, notes = ?
       WHERE id = ?
     `).run(
       parseInt(max_users, 10) || 10,
       data_quota_gb === '' ? null : parseFloat(data_quota_gb),
       JSON.stringify(protocols),
       JSON.stringify(allowedInboundIds),
+      xuiPanelId,
       JSON.stringify(mobileProfiles),
       expiry_date || null,
       notes || '',

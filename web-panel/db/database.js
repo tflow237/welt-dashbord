@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS resellers (
   max_users INTEGER NOT NULL DEFAULT 10,
   protocols TEXT NOT NULL DEFAULT '[]', -- JSON array of allowed protocol keys
   allowed_inbound_ids_json TEXT NOT NULL DEFAULT '[]',
+  xui_panel_id TEXT NOT NULL DEFAULT 'default',
   mobile_profiles_json TEXT NOT NULL DEFAULT '[]',
   password_setup_required INTEGER NOT NULL DEFAULT 0,
   expiry_date TEXT,                 -- NULL = never expires
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS clients (
   mobile_id_hash TEXT,              -- SHA-256 of the app's per-installation ID
   mobile_public_key TEXT,           -- RSA public key used to encrypt app responses
   usage_share_token_hash TEXT,      -- SHA-256 of the private read-only usage-link token
+  usage_share_token_encrypted TEXT, -- AES-GCM encrypted token for repeated copying
   status TEXT NOT NULL DEFAULT 'active', -- active | locked_manual | locked_expired | locked_reseller
   deleted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now')),
@@ -53,6 +55,12 @@ CREATE INDEX IF NOT EXISTS idx_clients_reseller ON clients(reseller_id);
 
 try {
   db.exec("ALTER TABLE resellers ADD COLUMN allowed_inbound_ids_json TEXT NOT NULL DEFAULT '[]'");
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec("ALTER TABLE resellers ADD COLUMN xui_panel_id TEXT NOT NULL DEFAULT 'default'");
 } catch (e) {
   if (!/duplicate column/i.test(e.message)) throw e;
 }
@@ -91,6 +99,12 @@ try {
 
 try {
   db.exec('ALTER TABLE clients ADD COLUMN usage_share_token_hash TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec('ALTER TABLE clients ADD COLUMN usage_share_token_encrypted TEXT');
 } catch (e) {
   if (!/duplicate column/i.test(e.message)) throw e;
 }
@@ -157,6 +171,7 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS xui_clients (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   reseller_id INTEGER NOT NULL REFERENCES resellers(id),
+  panel_id TEXT NOT NULL DEFAULT 'default',
   email TEXT NOT NULL COLLATE NOCASE,
   inbound_ids_json TEXT NOT NULL,
   quota_gb REAL,
@@ -167,18 +182,46 @@ CREATE TABLE IF NOT EXISTS xui_clients (
   mobile_id_hash TEXT,
   mobile_public_key TEXT,
   mobile_engine TEXT NOT NULL DEFAULT 'xray',
+  usage_share_token_hash TEXT,
+  usage_share_token_encrypted TEXT,
   status TEXT NOT NULL DEFAULT 'active',
   deleted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now')),
   deleted_at TEXT
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_xui_clients_active_email
-ON xui_clients(email COLLATE NOCASE)
+`);
+
+try {
+  db.exec("ALTER TABLE xui_clients ADD COLUMN panel_id TEXT NOT NULL DEFAULT 'default'");
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec('ALTER TABLE xui_clients ADD COLUMN usage_share_token_hash TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+try {
+  db.exec('ALTER TABLE xui_clients ADD COLUMN usage_share_token_encrypted TEXT');
+} catch (e) {
+  if (!/duplicate column/i.test(e.message)) throw e;
+}
+
+db.exec(`
+DROP INDEX IF EXISTS idx_xui_clients_active_email;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_xui_clients_active_email_panel
+ON xui_clients(panel_id, email COLLATE NOCASE)
 WHERE deleted = 0;
 
 CREATE INDEX IF NOT EXISTS idx_xui_clients_reseller
 ON xui_clients(reseller_id, deleted);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_xui_clients_usage_share_token_hash
+ON xui_clients(usage_share_token_hash)
+WHERE usage_share_token_hash IS NOT NULL;
 `);
 
 try {

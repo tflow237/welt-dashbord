@@ -47,6 +47,8 @@ module.exports = {
   XUI_API_USERNAME: process.env.XUI_API_USERNAME || '',
   XUI_API_PASSWORD: process.env.XUI_API_PASSWORD || '',
   XUI_API_TLS_SERVER_NAME: process.env.XUI_API_TLS_SERVER_NAME || '',
+  XUI_PANELS_JSON: process.env.XUI_PANELS_JSON || '',
+  USAGE_LINK_ENCRYPTION_KEY: process.env.USAGE_LINK_ENCRYPTION_KEY || process.env.SESSION_SECRET || 'change-this-secret-in-.env',
 
   // Shared with menu.sh
   DB_DIR: '/etc/novaxtunnel',

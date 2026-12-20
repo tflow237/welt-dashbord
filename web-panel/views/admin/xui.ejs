@@ -23,6 +23,68 @@
       </div>
     <% } %>
 
+    <div class="panel">
+      <div class="panel-head"><h2>Connexion au panel 3x-ui (panel default)</h2></div>
+      <p class="muted">Saisis les identifiants directement ici. TFLOW teste la connexion, chiffre les secrets enregistrés et actualise les inbounds et le trafic sans redémarrage.</p>
+      <form method="POST" action="/admin/xui/settings">
+        <div class="grid-2">
+          <div>
+            <label>URL de base XUI_API_URL</label>
+            <input type="url" name="url" value="<%= defaultPanelSettings.url %>" required maxlength="2048"
+                   placeholder="https://xui.example.com/base-path" autocomplete="url">
+            <div class="server-stat-hint">Indique le chemin de base du panel, sans /panel/api. HTTP est accepté uniquement en local.</div>
+          </div>
+          <div>
+            <label>Hôtes autorisés XUI_API_ALLOWED_HOSTS</label>
+            <input type="text" name="allowedHosts" value="<%= defaultPanelSettings.allowedHosts %>" maxlength="1024"
+                   placeholder="xui.example.com, autre.example.com" autocomplete="off">
+            <div class="server-stat-hint">Pour une URL distante, entre le nom d’hôte exact, sans protocole ni port.</div>
+          </div>
+          <div>
+            <label>Jeton API XUI_API_TOKEN</label>
+            <input type="password" name="token" maxlength="4096" autocomplete="new-password"
+                   placeholder="<%= defaultPanelSettings.hasToken ? 'Déjà enregistré — vide = inchangé' : 'Optionnel si utilisateur et mot de passe renseignés' %>">
+            <% if (defaultPanelSettings.hasToken) { %>
+              <label class="checkbox-pill"><input type="checkbox" name="clearToken" value="true"> Effacer le jeton enregistré</label>
+            <% } %>
+          </div>
+          <div>
+            <label>Nom d’utilisateur XUI_API_USERNAME</label>
+            <input type="text" name="username" value="<%= defaultPanelSettings.username %>" maxlength="256" autocomplete="username">
+          </div>
+          <div>
+            <label>Mot de passe XUI_API_PASSWORD</label>
+            <input type="password" name="password" maxlength="4096" autocomplete="new-password"
+                   placeholder="<%= defaultPanelSettings.hasPassword ? 'Déjà enregistré — vide = inchangé' : 'Optionnel si jeton API renseigné' %>">
+            <% if (defaultPanelSettings.hasPassword) { %>
+              <label class="checkbox-pill"><input type="checkbox" name="clearPassword" value="true"> Effacer le mot de passe enregistré</label>
+            <% } %>
+          </div>
+          <div>
+            <label>Nom TLS XUI_API_TLS_SERVER_NAME</label>
+            <input type="text" name="tlsServerName" value="<%= defaultPanelSettings.tlsServerName %>" maxlength="253"
+                   placeholder="panel.example.com" autocomplete="off">
+            <div class="server-stat-hint">Optionnel; configure le SNI et la vérification TLS pour l’URL HTTPS locale.</div>
+          </div>
+        </div>
+        <button class="btn" type="submit">Tester, enregistrer et synchroniser</button>
+      </form>
+    </div>
+
+    <% if (panelOptions.length) { %>
+      <form method="GET" action="/admin/xui" class="panel" style="display:flex;align-items:end;gap:12px;">
+        <div style="flex:1;">
+          <label>Panel 3x-ui</label>
+          <select name="panelId">
+            <% panelOptions.forEach((panel) => { %>
+              <option value="<%= panel.id %>" <%= panel.id === panelId ? 'selected' : '' %>><%= panel.name %> (<%= panel.id %>)</option>
+            <% }) %>
+          </select>
+        </div>
+        <button class="btn small" type="submit">Afficher</button>
+      </form>
+    <% } %>
+
     <div class="stat-grid">
       <div class="stat-card">
         <div class="stat-label"><%= t('xui.admin.inbounds') %></div>
@@ -42,7 +104,7 @@
     <div class="panel">
       <div class="panel-head"><h2>Importer les revendeurs depuis 3x-ui</h2></div>
       <p class="muted">Les commentaires identiques des clients VLESS sont regroupés comme un revendeur. L’import reste manuel après vérification de l’aperçu.</p>
-      <a class="btn" href="/admin/xui/import-preview">Prévisualiser les commentaires</a>
+      <a class="btn" href="/admin/xui/import-preview?panelId=<%= encodeURIComponent(panelId) %>">Prévisualiser les commentaires</a>
     </div>
 
     <div class="panel">
@@ -51,6 +113,7 @@
       <form method="POST" action="/admin/xui/inbounds" data-xui-config-form
             data-valid-message="<%= t('xui.admin.json_valid') %>"
             data-invalid-message="<%= t('xui.admin.json_invalid') %>">
+        <input type="hidden" name="panelId" value="<%= panelId %>">
         <label><%= t('xui.admin.inbound_json') %></label>
         <textarea name="inbound_json" rows="12" required spellcheck="false" data-xui-config>{
   "remark": "VLESS 8443",
@@ -99,6 +162,7 @@
                   <td class="mono"><%= fmtData(inbound.trafficGb) %></td>
                   <td class="xui-actions">
                     <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/toggle">
+                      <input type="hidden" name="panelId" value="<%= panelId %>">
                       <input type="hidden" name="enabled" value="<%= inbound.enable ? 'false' : 'true' %>">
                       <button class="btn small subtle" type="submit"><%= inbound.enable ? t('xui.admin.disable') : t('xui.admin.enable') %></button>
                     </form>
@@ -112,6 +176,7 @@
                       <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/edit" data-xui-config-form
                             data-valid-message="<%= t('xui.admin.json_valid') %>"
                             data-invalid-message="<%= t('xui.admin.json_invalid') %>">
+                        <input type="hidden" name="panelId" value="<%= panelId %>">
                         <label><%= t('xui.admin.inbound_json') %></label>
                         <textarea name="inbound_json" rows="16" required spellcheck="false" data-xui-config><%= inbound.configJson %></textarea>
                         <p class="xui-config-status" data-xui-config-status aria-live="polite"></p>
@@ -125,6 +190,7 @@
                         <span class="muted"><%= inbound.managedClientsCount %> compte(s) revendeur utilisent cet inbound; supprime-les avant l’inbound.</span>
                       <% } else { %>
                         <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/delete" onsubmit="return confirm('<%= t('xui.admin.delete_confirm') %>');">
+                          <input type="hidden" name="panelId" value="<%= panelId %>">
                           <button class="btn small danger" type="submit"><%= t('xui.admin.delete') %></button>
                         </form>
                       <% } %>

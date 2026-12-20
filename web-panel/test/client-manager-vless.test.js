@@ -35,6 +35,7 @@ test('VLESS rows use a separate filter key and only XUI management actions', () 
     mobile_id_hash: null,
     mobile_engine: 'xray',
     inboundIds: [],
+    usage_share_token_hash: 'existing-token-hash',
     onlineCount: 1
   }]);
 
@@ -46,6 +47,9 @@ test('VLESS rows use a separate filter key and only XUI management actions', () 
   assert.match(html, /href="\/reseller\/xui">xui\.reseller\.create<\/a>/);
   assert.match(html, /step="1" min="1" name="quotaGb"/);
   assert.match(html, /href="\/reseller\/xui\/clients\/1\/links"/);
+  assert.match(html, /action="\/reseller\/xui\/clients\/1\/copy-usage-link"/);
+  assert.match(html, /action="\/reseller\/xui\/clients\/1\/usage-link"/);
+  assert.match(html, /action="\/reseller\/xui\/clients\/1\/revoke-usage-link"/);
   assert.match(html, /action="\/reseller\/xui\/clients\/1\/edit"/);
   assert.match(html, /action="\/reseller\/xui\/clients\/1\/toggle"/);
   assert.match(html, /action="\/reseller\/xui\/clients\/1\/delete"/);

@@ -27,7 +27,7 @@
                data-copy-label="<%= t('clients.share.copy') %>">
         <div>
           <strong><%= t('clients.share.copy') %></strong>
-          <p><%= t('clients.share.created_once') %></p>
+          <p><%= lang === 'en' ? 'This private link can be copied again from the account actions menu.' : 'Ce lien privé peut être recopié depuis le menu d’actions du compte.' %></p>
         </div>
         <div class="usage-link-copy-row">
           <input type="text" readonly data-generated-usage-url aria-label="<%= t('clients.share.copy') %>">
@@ -139,23 +139,42 @@
           <% }) %>
         </div>
 
+        <label>Panel 3x-ui du revendeur</label>
+        <% if (!xuiPanels.length) { %>
+          <div class="alert error">Configure au moins un panel dans XUI_PANELS_JSON ou les paramètres XUI_API_*.</div>
+        <% } else { %>
+          <select name="xuiPanelId" data-xui-panel-selector <%= clients.some((client) => client.type === 'xui') ? 'disabled' : '' %>>
+            <% xuiPanels.forEach((panel) => { %>
+              <option value="<%= panel.id %>" <%= panel.id === currentXuiPanelId ? 'selected' : '' %>><%= panel.name %> (<%= panel.id %>)</option>
+            <% }) %>
+          </select>
+          <% if (clients.some((client) => client.type === 'xui')) { %>
+            <input type="hidden" name="xuiPanelId" value="<%= currentXuiPanelId %>">
+            <div class="server-stat-hint">Le panel ne peut pas être modifié tant que des comptes VLESS y sont rattachés.</div>
+          <% } %>
+        <% } %>
         <label><%= t('reseller.inbound_access_label') %></label>
         <p class="server-stat-hint"><%= t('reseller.inbound_access_hint') %></p>
-        <% if (xuiInboundError) { %>
-          <div class="alert error"><%= xuiInboundError %></div>
-        <% } else if (!vlessInbounds.length) { %>
-          <div class="empty-state"><%= t('xui.reseller.no_inbounds') %></div>
-        <% } else { %>
-          <div class="checkbox-row">
-            <% const assignedInboundIds = JSON.parse(reseller.allowed_inbound_ids_json || '[]').map(Number); %>
-            <% vlessInbounds.forEach((inbound) => { %>
-              <label class="checkbox-pill">
-                <input type="checkbox" name="inboundIds" value="<%= inbound.id %>" <%= assignedInboundIds.includes(Number(inbound.id)) ? 'checked' : '' %>>
-                <%= inbound.remark || 'VLESS' %> :<%= inbound.port %>
-              </label>
-            <% }) %>
-          </div>
-        <% } %>
+        <% const assignedInboundIds = JSON.parse(reseller.allowed_inbound_ids_json || '[]').map(Number); %>
+        <% xuiPanels.forEach((panel) => { %>
+          <fieldset class="xui-panel-inbounds" data-xui-panel-options="<%= panel.id %>" <%= panel.id !== currentXuiPanelId ? 'disabled hidden' : '' %>>
+            <legend><%= panel.name %></legend>
+            <% if (panel.error) { %>
+              <div class="alert error"><%= panel.error %></div>
+            <% } else if (!panel.vlessInbounds.length) { %>
+              <div class="empty-state"><%= t('xui.reseller.no_inbounds') %></div>
+            <% } else { %>
+              <div class="checkbox-row">
+                <% panel.vlessInbounds.forEach((inbound) => { %>
+                  <label class="checkbox-pill">
+                    <input type="checkbox" name="inboundIds" value="<%= inbound.id %>" <%= panel.id === currentXuiPanelId && assignedInboundIds.includes(Number(inbound.id)) ? 'checked' : '' %>>
+                    <%= inbound.remark || 'VLESS' %> :<%= inbound.port %>
+                  </label>
+                <% }) %>
+              </div>
+            <% } %>
+          </fieldset>
+        <% }) %>
 
         <label><%= t('common.new_password_optional') %></label>
         <input type="password" name="new_password">

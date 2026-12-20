@@ -3,67 +3,195 @@ const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const db = require('../db/database');
 const config = require('../config');
+const usageShare = require('./usageShare');
 const quota = require('./quota');
 const audit = require('./audit');
+const { createXuiPanels, readPanelConfigs } = require('./xuiPanels');
+const xuiPanelStore = require('./xuiPanelStore');
 const { createXuiApi } = require('./xuiApi');
 const { applyTrafficSample } = require('./xuiMetrics');
 const { parseQuotaGb, quotaGbToBytes, needsQuotaUnitRepair } = require('./xuiValues');
 const mobileIdentity = require('./mobileIdentity');
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const api = createXuiApi({
-  baseUrl: config.XUI_API_URL,
-  token: config.XUI_API_TOKEN,
-  username: config.XUI_API_USERNAME,
-  password: config.XUI_API_PASSWORD,
-  allowedHosts: config.XUI_API_ALLOWED_HOSTS,
-  tlsServerName: config.XUI_API_TLS_SERVER_NAME
-});
+const panels = createXuiPanels(config, createXuiApi, () => xuiPanelStore.getDefaultPanelConfig());
+const api = panels.getDefaultApi();
 
-let lastUsageRefresh = 0;
-let usageRefreshPromise = null;
-let lastOnlineClientRefresh = 0;
-let onlineClientRefreshPromise = null;
-let cachedOnlineEmails = new Set();
+const lastUsageRefreshByPanel = new Map();
+const usageRefreshPromisesByPanel = new Map();
+const onlineClientRefreshes = new Map();
+const cachedOnlineEmails = new Map();
 const ONLINE_CLIENT_CACHE_MS = 5000;
 
-function assertConfigured() {
-  const configError = api.getConfigurationError();
+function getPanelId(reseller) {
+  return String(reseller && reseller.xui_panel_id || 'default');
+}
+
+function apiForAccount(account) {
+  const reseller = db.prepare('SELECT xui_panel_id FROM resellers WHERE id = ?').get(account.reseller_id);
+  return panels.getApi(account.panel_id || getPanelId(reseller));
+}
+
+function assertConfigured(panelId = 'default') {
+  const panelApi = panels.getApi(panelId);
+  const configError = panelApi.getConfigurationError();
   if (configError) throw configError;
-  if (!api.isConfigured) {
-    throw new Error('Configure XUI_API_URL et un jeton API ou les identifiants admin 3x-ui dans le fichier .env.');
+  if (!panelApi.isConfigured) {
+    throw new Error(panels.getConfigurationError(panelId));
   }
 }
 
-function isConfigured() {
-  return api.isConfigured;
+function isConfigured(panelId = 'default') {
+  return panels.isConfigured(panelId);
 }
 
-function getConfigurationError() {
-  if (api.getConfigurationError()) return api.getConfigurationError().message;
-  if (!api.isConfigured) return 'Configure XUI_API_URL et un jeton API ou les identifiants admin 3x-ui dans le fichier .env.';
-  return null;
+function getConfigurationError(panelId = 'default') {
+  return panels.getConfigurationError(panelId);
 }
 
-async function getOnlineEmails() {
-  assertConfigured();
-  if (Date.now() - lastOnlineClientRefresh < ONLINE_CLIENT_CACHE_MS) {
-    return new Set(cachedOnlineEmails);
+function listPanels() {
+  return panels.listPanels();
+}
+
+function getApi(panelId = 'default') {
+  return panels.getApi(panelId);
+}
+
+function getDefaultPanelSettings() {
+  let current = null;
+  try {
+    current = panels.getPanelConfig('default');
+  } catch {
+    current = null;
   }
-  if (onlineClientRefreshPromise) {
-    const emails = await onlineClientRefreshPromise;
+  current = current || {
+    url: config.XUI_API_URL,
+    allowedHosts: config.XUI_API_ALLOWED_HOSTS,
+    token: config.XUI_API_TOKEN,
+    username: config.XUI_API_USERNAME,
+    password: config.XUI_API_PASSWORD,
+    tlsServerName: config.XUI_API_TLS_SERVER_NAME
+  };
+  return {
+    url: current.url || '',
+    allowedHosts: Array.isArray(current.allowedHosts)
+      ? current.allowedHosts.join(', ')
+      : current.allowedHosts || '',
+    tlsServerName: current.tlsServerName || '',
+    username: current.username || '',
+    hasToken: Boolean(current.token),
+    hasPassword: Boolean(current.password),
+    name: current.name || '3x-ui'
+  };
+}
+
+async function saveDefaultPanelSettings(input, actor) {
+  const current = (() => {
+    try {
+      return panels.getPanelConfig('default');
+    } catch {
+      return null;
+    }
+  })() || {};
+  const url = String(input.url || '').trim();
+  const allowedHosts = String(input.allowedHosts || '')
+    .split(',').map((host) => host.trim()).filter(Boolean);
+  const tlsServerName = String(input.tlsServerName || '').trim();
+  const username = String(input.username || '').trim();
+  const clearToken = input.clearToken === 'true';
+  const clearPassword = input.clearPassword === 'true';
+  const tokenInput = String(input.token || '').trim();
+  const passwordInput = String(input.password || '');
+  if (url.length > 2048 || username.length > 256 || tokenInput.length > 4096
+    || passwordInput.length > 4096 || tlsServerName.length > 253
+    || allowedHosts.some((host) => host.length > 253)) {
+    throw new Error('Un champ de configuration 3x-ui dépasse la longueur autorisée.');
+  }
+
+  const settings = {
+    id: 'default',
+    name: current.name || '3x-ui',
+    url,
+    allowedHosts,
+    token: tokenInput || (clearToken ? '' : current.token || ''),
+    username,
+    password: passwordInput || (clearPassword ? '' : current.password || ''),
+    tlsServerName
+  };
+  readPanelConfigs(config, settings);
+  const testApi = createXuiApi({
+    baseUrl: settings.url,
+    allowedHosts: settings.allowedHosts,
+    token: settings.token,
+    username: settings.username,
+    password: settings.password,
+    tlsServerName: settings.tlsServerName
+  });
+  const configurationError = testApi.getConfigurationError();
+  if (configurationError) throw configurationError;
+  if (!testApi.isConfigured) {
+    throw new Error('Configure un jeton API ou un nom d’utilisateur avec mot de passe.');
+  }
+  const inbounds = await testApi.listInbounds();
+  if (!Array.isArray(inbounds)) {
+    throw new Error('Connexion établie, mais 3x-ui a renvoyé une liste d’inbounds invalide.');
+  }
+
+  xuiPanelStore.saveDefaultPanelConfig(settings);
+  panels.reload();
+  lastUsageRefreshByPanel.delete('default');
+  cachedOnlineEmails.delete('default');
+  onlineClientRefreshes.delete('default');
+  audit.log(actor.type, actor.name, 'xui_panel_configure',
+    'Configuration du panel 3x-ui mise à jour depuis l’interface web', null);
+
+  const trackedCount = db.prepare(
+    "SELECT COUNT(*) AS count FROM xui_clients WHERE panel_id = 'default' AND deleted = 0"
+  ).get().count;
+  if (trackedCount > 0) {
+    try {
+      await refreshUsage({ force: true, panelId: 'default' });
+    } catch (error) {
+      throw new Error(`Connexion enregistrée, mais la synchronisation du trafic a échoué : ${error.message}`);
+    }
+  }
+  return { inboundCount: inbounds.length, synced: trackedCount > 0 };
+}
+
+function isAnyConfigured() {
+  return panels.listPanels().some((panel) => panel.configured);
+}
+
+async function getOnlineEmails(panelId = 'default') {
+  assertConfigured(panelId);
+  const cachedAt = cachedOnlineEmails.get(panelId);
+  if (cachedAt && Date.now() - cachedAt.at < ONLINE_CLIENT_CACHE_MS) {
+    return new Set(cachedAt.emails);
+  }
+  const currentRefresh = onlineClientRefreshes.get(panelId);
+  if (currentRefresh) {
+    const emails = await currentRefresh;
     return new Set(emails);
   }
 
-  onlineClientRefreshPromise = api.listOnlineClients()
+  const refresh = panels.getApi(panelId).listOnlineClients()
     .then((emails) => {
-      cachedOnlineEmails = new Set(emails);
-      lastOnlineClientRefresh = Date.now();
-      return [...cachedOnlineEmails];
+      cachedOnlineEmails.set(panelId, { at: Date.now(), emails: new Set(emails) });
+      return [...emails];
     })
     .finally(() => {
-      onlineClientRefreshPromise = null;
+      onlineClientRefreshes.delete(panelId);
     });
-  return new Set(await onlineClientRefreshPromise);
+  onlineClientRefreshes.set(panelId, refresh);
+  return new Set(await refresh);
+}
+
+async function getOnlineEmailsByPanel(panelIds) {
+  const ids = panelIds || db.prepare(
+    'SELECT DISTINCT panel_id FROM xui_clients WHERE deleted = 0'
+  ).all().map((row) => row.panel_id);
+  const uniqueIds = [...new Set(ids.map((id) => String(id || 'default')))];
+  const entries = await Promise.all(uniqueIds.map(async (id) => [id, await getOnlineEmails(id)]));
+  return new Map(entries);
 }
 
 function getReseller(resellerId) {
@@ -103,19 +231,19 @@ function assertMobileInstallationAvailable(mobileIdHash, ownAccountId = null) {
   if (existing) throw new Error('Cet ID d’installation est déjà associé à un compte.');
 }
 
-async function listInbounds() {
-  assertConfigured();
-  const rows = await api.listInbounds();
+async function listInbounds(panelId = 'default') {
+  assertConfigured(panelId);
+  const rows = await panels.getApi(panelId).listInbounds();
   if (!Array.isArray(rows)) throw new Error('Réponse 3x-ui invalide : liste des inbounds attendue.');
   return rows;
 }
 
-async function listEnabledInbounds() {
-  return (await listInbounds()).filter((inbound) => inbound.enable === true);
+async function listEnabledInbounds(panelId = 'default') {
+  return (await listInbounds(panelId)).filter((inbound) => inbound.enable === true);
 }
 
-async function listEnabledVlessInbounds() {
-  return (await listEnabledInbounds()).filter((inbound) =>
+async function listEnabledVlessInbounds(panelId = 'default') {
+  return (await listEnabledInbounds(panelId)).filter((inbound) =>
     String(inbound.protocol || '').toLowerCase() === 'vless'
   );
 }
@@ -156,14 +284,15 @@ function expiryDateFromXui(value) {
   return date.toISOString().slice(0, 10);
 }
 
-function getResellerImportPreview() {
-  assertConfigured();
-  return api.listClients().then((remoteClients) => {
+function getResellerImportPreview(panelId = 'default') {
+  assertConfigured(panelId);
+  const panelApi = panels.getApi(panelId);
+  return panelApi.listClients().then((remoteClients) => {
     if (!Array.isArray(remoteClients)) throw new Error('Réponse 3x-ui invalide : liste des clients attendue.');
     const groups = new Map();
     const inboundById = new Map();
     const enabledVlessInbounds = new Set();
-    return api.listInbounds().then((inbounds) => {
+    return panelApi.listInbounds().then((inbounds) => {
       for (const inbound of inbounds) {
         const inboundId = Number(inbound.id);
         inboundById.set(inboundId, inbound);
@@ -211,10 +340,10 @@ function getResellerImportPreview() {
       }
 
       const trackedByEmail = new Map(
-        db.prepare('SELECT email, reseller_id FROM xui_clients WHERE deleted = 0')
-          .all().map((account) => [account.email.toLowerCase(), account])
+        db.prepare('SELECT email, reseller_id FROM xui_clients WHERE panel_id = ? AND deleted = 0')
+          .all(panelId).map((account) => [account.email.toLowerCase(), account])
       );
-      const resellers = db.prepare('SELECT id, username, protocols, mobile_profiles_json, data_quota_gb, max_users FROM resellers').all();
+      const resellers = db.prepare('SELECT id, username, protocols, mobile_profiles_json, data_quota_gb, max_users, xui_panel_id FROM resellers').all();
       const exactResellerByUsername = new Map(resellers.map((reseller) => [reseller.username, reseller]));
       const foldedResellerNames = new Map(resellers.map((reseller) => [reseller.username.toLowerCase(), reseller]));
 
@@ -265,6 +394,9 @@ function getResellerImportPreview() {
         }
 
         if (exactReseller) {
+          if (getPanelId(exactReseller) !== panelId) {
+            group.errors.push(`Le revendeur "${exactReseller.username}" est attribué à un autre panel XUI.`);
+          }
           const protocols = JSON.parse(exactReseller.protocols || '[]');
           if (!protocols.includes('xui')) {
             group.errors.push(`Le revendeur "${exactReseller.username}" n’a pas accès au protocole XUI.`);
@@ -302,10 +434,10 @@ function getResellerImportPreview() {
   });
 }
 
-async function importResellersByComment(comments, actor) {
+async function importResellersByComment(comments, actor, panelId = 'default') {
   const selected = [...new Set([].concat(comments || []).filter((value) => typeof value === 'string'))];
   if (!selected.length) throw new Error('Sélectionne au moins un commentaire à importer.');
-  const preview = await getResellerImportPreview();
+  const preview = await getResellerImportPreview(panelId);
   const byUsername = new Map(preview.map((group) => [group.username, group]));
   const selectedGroups = selected.map((username) => byUsername.get(username));
   if (selectedGroups.some((group) => !group)) {
@@ -333,15 +465,16 @@ async function importResellersByComment(comments, actor) {
         const result = db.prepare(`
           INSERT INTO resellers (
             username, password_hash, data_quota_gb, max_users, protocols,
-            allowed_inbound_ids_json, mobile_profiles_json, password_setup_required,
+            allowed_inbound_ids_json, xui_panel_id, mobile_profiles_json, password_setup_required,
             status, notes
-          ) VALUES (?, ?, ?, ?, '["xui"]', ?, '["xray"]', 1, 'active', ?)
+          ) VALUES (?, ?, ?, ?, '["xui"]', ?, ?, '["xray"]', 1, 'active', ?)
         `).run(
           group.username,
           bcrypt.hashSync(randomPassword, 10),
           resellerQuota,
           Math.max(1, group.clients.length),
           JSON.stringify(group.inboundIds),
+          panelId,
           'Importé depuis 3x-ui (commentaire exact). Quota total initial = somme des quotas clients finis; à ajuster par l’administrateur. Définir un mot de passe avant la première connexion.'
         );
         reseller = db.prepare('SELECT * FROM resellers WHERE id = ?').get(result.lastInsertRowid);
@@ -358,14 +491,14 @@ async function importResellersByComment(comments, actor) {
       }
 
       const existingEmails = new Set(
-        db.prepare('SELECT email FROM xui_clients WHERE reseller_id = ? AND deleted = 0')
-          .all(reseller.id).map((account) => account.email.toLowerCase())
+        db.prepare('SELECT email FROM xui_clients WHERE reseller_id = ? AND panel_id = ? AND deleted = 0')
+          .all(reseller.id, panelId).map((account) => account.email.toLowerCase())
       );
       const insertClient = db.prepare(`
         INSERT INTO xui_clients (
-          reseller_id, email, inbound_ids_json, quota_gb, expiry_date, usage_gb,
+          reseller_id, panel_id, email, inbound_ids_json, quota_gb, expiry_date, usage_gb,
           last_up_bytes, last_down_bytes, mobile_engine, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'xray', ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'xray', ?)
       `);
       for (const client of group.clients) {
         if (existingEmails.has(client.email.toLowerCase())) continue;
@@ -380,6 +513,7 @@ async function importResellersByComment(comments, actor) {
         const status = expired ? 'locked_expired' : client.enable === false ? 'locked_manual' : 'active';
         insertClient.run(
           reseller.id,
+          panelId,
           client.email,
           JSON.stringify([Number(client.inboundId)]),
           quotaGb,
@@ -399,27 +533,29 @@ async function importResellersByComment(comments, actor) {
   return imported;
 }
 
-async function validateEnabledVlessInboundIds(input, { required = true } = {}) {
+async function validateEnabledVlessInboundIds(input, { required = true, panelId = 'default' } = {}) {
   const values = [].concat(input || []).filter((value) => String(value).trim() !== '');
   const ids = [...new Set(values.map(Number))];
   if ((required && !ids.length) || ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
     throw new Error('Sélectionne au moins un inbound VLESS valide.');
   }
-  const availableIds = new Set((await listEnabledVlessInbounds()).map((inbound) => Number(inbound.id)));
+  const availableIds = new Set((await listEnabledVlessInbounds(panelId)).map((inbound) => Number(inbound.id)));
   if (ids.some((id) => !availableIds.has(id))) {
     throw new Error('Un inbound sélectionné est introuvable, désactivé ou n’utilise pas VLESS.');
   }
   return ids;
 }
 
-async function refreshUsage({ force = false } = {}) {
-  assertConfigured();
+async function refreshPanelUsage(panelId, force) {
+  assertConfigured(panelId);
   const now = Date.now();
-  if (!force && now - lastUsageRefresh < 30000) return;
-  if (usageRefreshPromise) return usageRefreshPromise;
+  if (!force && now - (lastUsageRefreshByPanel.get(panelId) || 0) < 30000) return;
+  const pending = usageRefreshPromisesByPanel.get(panelId);
+  if (pending) return pending;
 
-  usageRefreshPromise = (async () => {
-    const remoteClients = await api.listClients();
+  const panelApi = panels.getApi(panelId);
+  const refresh = (async () => {
+    const remoteClients = await panelApi.listClients();
     if (!Array.isArray(remoteClients)) {
       throw new Error('Réponse 3x-ui invalide : liste des clients attendue.');
     }
@@ -429,7 +565,7 @@ async function refreshUsage({ force = false } = {}) {
         .filter((client) => typeof client.email === 'string')
         .map((client) => [client.email.toLowerCase(), client])
     );
-    const tracked = db.prepare('SELECT * FROM xui_clients WHERE deleted = 0').all();
+    const tracked = db.prepare('SELECT * FROM xui_clients WHERE panel_id = ? AND deleted = 0').all(panelId);
     const repairedStatuses = new Map();
     const today = new Date().toISOString().slice(0, 10);
     for (const account of tracked) {
@@ -447,7 +583,7 @@ async function refreshUsage({ force = false } = {}) {
 
       const patch = { totalGB: quotaGbToBytes(account.quota_gb) };
       if (status !== account.status) patch.enable = status === 'active';
-      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), patch);
+      await panelApi.updateClient(account.email, JSON.parse(account.inbound_ids_json), patch);
       if (status !== account.status) {
         db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
       }
@@ -488,13 +624,23 @@ async function refreshUsage({ force = false } = {}) {
       }
     });
     updateMany(tracked);
-    lastUsageRefresh = Date.now();
+    lastUsageRefreshByPanel.set(panelId, Date.now());
   })();
 
   try {
-    await usageRefreshPromise;
+    usageRefreshPromisesByPanel.set(panelId, refresh);
+    await refresh;
   } finally {
-    usageRefreshPromise = null;
+    usageRefreshPromisesByPanel.delete(panelId);
+  }
+}
+
+async function refreshUsage({ force = false, panelId } = {}) {
+  const panelIds = panelId == null
+    ? db.prepare('SELECT DISTINCT panel_id FROM xui_clients WHERE deleted = 0').all().map((row) => row.panel_id)
+    : [String(panelId)];
+  for (const id of panelIds) {
+    await refreshPanelUsage(id, force);
   }
 }
 
@@ -548,9 +694,11 @@ function assertResellerCanUseXui(reseller) {
 }
 
 async function createClient(resellerId, input, actor) {
-  assertConfigured();
   const reseller = getReseller(resellerId);
   assertResellerCanUseXui(reseller);
+  const panelId = getPanelId(reseller);
+  assertConfigured(panelId);
+  const panelApi = panels.getApi(panelId);
   const email = validateClientName(input.name === undefined ? input.email : input.name);
   const quotaGb = parseQuotaGb(input.quotaGb);
   const expiry = parseExpiryDate(input.expiryDate);
@@ -563,11 +711,12 @@ async function createClient(resellerId, input, actor) {
     throw new Error('Le moteur mobile choisi n’est pas autorisé pour ce revendeur.');
   }
   assertMobileInstallationAvailable(mobileIdHash);
-  if (db.prepare('SELECT id FROM xui_clients WHERE email = ? COLLATE NOCASE AND deleted = 0').get(email)) {
+  if (db.prepare('SELECT id FROM xui_clients WHERE panel_id = ? AND email = ? COLLATE NOCASE AND deleted = 0')
+    .get(panelId, email)) {
     throw new Error('Cet identifiant XUI est déjà géré dans TFLOW.');
   }
 
-  const inbounds = await listEnabledInbounds();
+  const inbounds = await listEnabledInbounds(panelId);
   const enabledIds = new Set(inbounds.map((inbound) => Number(inbound.id)));
   if (inboundIds.some((id) => !enabledIds.has(id))) {
     throw new Error('Un inbound sélectionné est introuvable ou désactivé dans 3x-ui.');
@@ -581,7 +730,7 @@ async function createClient(resellerId, input, actor) {
     throw new Error('Cet inbound VLESS n’est pas autorisé pour ton compte revendeur.');
   }
 
-  await refreshUsage();
+  await refreshUsage({ panelId });
   quota.assertCanCreateClient(reseller, {
     quotaGb,
     protocols: ['xui'],
@@ -600,20 +749,28 @@ async function createClient(resellerId, input, actor) {
   else if (protocol === 'hysteria' || protocol === 'hysteria2') client.auth = clientCredential;
   else client.id = clientCredential;
 
-  await api.createClient({ client, inboundIds });
+  const usageToken = usageShare.createTokenPair();
+  await panelApi.createClient({ client, inboundIds });
 
   try {
     const result = db.prepare(`
       INSERT INTO xui_clients (
-        reseller_id, email, inbound_ids_json, quota_gb, expiry_date, mobile_id_hash, mobile_engine, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')
-    `).run(reseller.id, email, JSON.stringify(inboundIds), quotaGb, expiry.date, mobileIdHash, mobileEngine);
+        reseller_id, panel_id, email, inbound_ids_json, quota_gb, expiry_date,
+        mobile_id_hash, mobile_engine, usage_share_token_hash, usage_share_token_encrypted, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+    `).run(
+      reseller.id, panelId, email, JSON.stringify(inboundIds), quotaGb, expiry.date,
+      mobileIdHash, mobileEngine, usageToken.tokenHash, usageToken.encryptedToken
+    );
     audit.log(actor.type, actor.name, 'xui_client_create',
       `Création du compte XUI "${email}"`, reseller.id);
-    return db.prepare('SELECT * FROM xui_clients WHERE id = ?').get(result.lastInsertRowid);
+    return {
+      ...db.prepare('SELECT * FROM xui_clients WHERE id = ?').get(result.lastInsertRowid),
+      usageShareToken: usageToken.token
+    };
   } catch (error) {
     try {
-      await api.deleteClient(email, inboundIds);
+      await panelApi.deleteClient(email, inboundIds);
     } catch (cleanupError) {
       throw new Error(`Le compte a été créé dans 3x-ui mais son enregistrement TFLOW a échoué; suppression distante impossible : ${cleanupError.message}`);
     }
@@ -622,10 +779,10 @@ async function createClient(resellerId, input, actor) {
 }
 
 async function editClient(accountId, resellerId, input, actor) {
-  assertConfigured();
   const reseller = getReseller(resellerId);
   assertResellerCanUseXui(reseller);
   const previousAccount = getAccount(accountId, resellerId);
+  assertConfigured(previousAccount.panel_id);
   const installationId = mobileIdentity.normalizeInstallationId(input.appInstallationId);
   let mobileIdHash = previousAccount.mobile_id_hash || null;
   if (input.clearAppInstallationId === 'true') mobileIdHash = null;
@@ -644,7 +801,7 @@ async function editClient(accountId, resellerId, input, actor) {
   if ((mobileIdHash || input.mobileEngine) && !allowedMobileProfiles.includes(mobileEngine)) {
     throw new Error('Le moteur mobile choisi n’est pas autorisé pour ce revendeur.');
   }
-  await refreshUsage();
+  await refreshUsage({ panelId: previousAccount.panel_id });
   const account = getAccount(accountId, resellerId);
   quota.assertCanCreateClient(reseller, {
     quotaGb,
@@ -662,7 +819,7 @@ async function editClient(accountId, resellerId, input, actor) {
   if (expiredByQuota || expiredByDate) status = 'locked_expired';
   const enable = status === 'active';
 
-  await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), {
+  await apiForAccount(account).updateClient(account.email, JSON.parse(account.inbound_ids_json), {
     totalGB: quotaGbToBytes(quotaGb),
     expiryTime: expiry.timestamp,
     enable
@@ -674,10 +831,10 @@ async function editClient(accountId, resellerId, input, actor) {
 }
 
 async function setClientEnabled(accountId, resellerId, enabled, actor) {
-  assertConfigured();
   const reseller = getReseller(resellerId);
-  await refreshUsage();
   const account = getAccount(accountId, resellerId);
+  assertConfigured(account.panel_id);
+  await refreshUsage({ panelId: account.panel_id });
   if (account.status === 'missing_remote') {
     throw new Error('Ce compte n’existe plus dans 3x-ui.');
   }
@@ -695,7 +852,7 @@ async function setClientEnabled(accountId, resellerId, enabled, actor) {
     status = 'locked_manual';
   }
 
-  await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: Boolean(enabled) });
+  await apiForAccount(account).updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: Boolean(enabled) });
   db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
   audit.log(actor.type, actor.name, enabled ? 'xui_client_unlock' : 'xui_client_lock',
     `${enabled ? 'Réactivation' : 'Verrouillage'} du compte XUI "${account.email}"`, reseller.id);
@@ -704,11 +861,11 @@ async function setClientEnabled(accountId, resellerId, enabled, actor) {
 async function deleteClient(accountId, resellerId, actor) {
   let account = getAccount(accountId, resellerId);
   if (account.status !== 'missing_remote') {
-    assertConfigured();
-    await refreshUsage();
+    assertConfigured(account.panel_id);
+    await refreshUsage({ panelId: account.panel_id });
     account = getAccount(accountId, resellerId);
     if (account.status !== 'missing_remote') {
-      await api.deleteClient(account.email, JSON.parse(account.inbound_ids_json));
+      await apiForAccount(account).deleteClient(account.email, JSON.parse(account.inbound_ids_json));
     }
   }
   const usageGb = Number(account.usage_gb) || 0;
@@ -729,18 +886,19 @@ async function deleteClient(accountId, resellerId, actor) {
 }
 
 async function getClientLinks(accountId, resellerId) {
-  assertConfigured();
   const account = getAccount(accountId, resellerId);
-  const links = await api.getClientLinks(account.email);
+  assertConfigured(account.panel_id);
+  const links = await apiForAccount(account).getClientLinks(account.email);
   if (!Array.isArray(links) || links.some((link) => typeof link !== 'string')) {
     throw new Error('Réponse 3x-ui invalide : liens de connexion attendus.');
   }
   return { email: account.email, links };
 }
 
-async function getClientUuid(email) {
-  assertConfigured();
-  const remoteClients = await api.listClients();
+async function getClientUuid(email, panelId = 'default') {
+  assertConfigured(panelId);
+  const panelApi = panels.getApi(panelId);
+  const remoteClients = await panelApi.listClients();
   if (!Array.isArray(remoteClients)) {
     throw new Error('Réponse 3x-ui invalide : liste des clients attendue.');
   }
@@ -753,7 +911,7 @@ async function getClientUuid(email) {
     ))
     .filter(Boolean))];
   if (!uuids.length) {
-    const links = await api.getClientLinks(email);
+    const links = await panelApi.getClientLinks(email);
     if (Array.isArray(links)) {
       for (const link of links) {
         const match = typeof link === 'string'
@@ -778,18 +936,18 @@ async function syncResellerStatus(resellerId, newStatus, actor) {
   const accounts = db.prepare(
     'SELECT * FROM xui_clients WHERE reseller_id = ? AND deleted = 0 AND status != ?'
   ).all(resellerId, 'locked_manual');
-  if (accounts.some((account) => account.status !== 'missing_remote')) assertConfigured();
   for (const account of accounts) {
+    if (account.status !== 'missing_remote') assertConfigured(account.panel_id);
     if (newStatus !== 'active') {
       if (account.status === 'missing_remote') continue;
-      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
+      await apiForAccount(account).updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
       db.prepare("UPDATE xui_clients SET status = 'locked_reseller' WHERE id = ?").run(account.id);
     } else {
       const expiredByDate = account.expiry_date && account.expiry_date < new Date().toISOString().slice(0, 10);
       const expiredByQuota = account.quota_gb != null && Number(account.usage_gb) >= account.quota_gb;
       const status = expiredByDate || expiredByQuota ? 'locked_expired' : 'active';
       if (account.status === 'missing_remote') continue;
-      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: status === 'active' });
+      await apiForAccount(account).updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: status === 'active' });
       db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
     }
   }
@@ -798,9 +956,9 @@ async function syncResellerStatus(resellerId, newStatus, actor) {
 }
 
 async function runEnforcement() {
-  if (!api.isConfigured) return;
-  await refreshUsage({ force: true });
   const accounts = db.prepare('SELECT * FROM xui_clients WHERE deleted = 0').all();
+  if (!accounts.length) return;
+  await refreshUsage({ force: true });
   const today = new Date().toISOString().slice(0, 10);
   for (const account of accounts) {
     if (account.status === 'missing_remote' || account.status === 'locked_manual') continue;
@@ -809,7 +967,7 @@ async function runEnforcement() {
 
     if (reseller.status !== 'active') {
       if (account.status !== 'locked_reseller') {
-        await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
+        await apiForAccount(account).updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
         db.prepare("UPDATE xui_clients SET status = 'locked_reseller' WHERE id = ?").run(account.id);
       }
       continue;
@@ -819,7 +977,7 @@ async function runEnforcement() {
       const expiredByDate = account.expiry_date && account.expiry_date < today;
       const expiredByQuota = account.quota_gb != null && Number(account.usage_gb) >= account.quota_gb;
       const status = expiredByDate || expiredByQuota ? 'locked_expired' : 'active';
-      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: status === 'active' });
+      await apiForAccount(account).updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: status === 'active' });
       db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
       continue;
     }
@@ -827,7 +985,7 @@ async function runEnforcement() {
     const expiredByDate = account.expiry_date && account.expiry_date < today;
     const expiredByQuota = account.quota_gb != null && Number(account.usage_gb) >= account.quota_gb;
     if (account.status === 'active' && (expiredByDate || expiredByQuota)) {
-      await api.updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
+      await apiForAccount(account).updateClient(account.email, JSON.parse(account.inbound_ids_json), { enable: false });
       db.prepare("UPDATE xui_clients SET status = 'locked_expired' WHERE id = ?").run(account.id);
       audit.log('system', 'système (XUI)', 'xui_client_expire',
         `Compte XUI "${account.email}" suspendu (${expiredByDate ? 'expiration' : 'quota atteint'})`, account.reseller_id);
@@ -837,17 +995,17 @@ async function runEnforcement() {
 
 async function deleteAllForReseller(resellerId) {
   const accounts = db.prepare('SELECT * FROM xui_clients WHERE reseller_id = ? AND deleted = 0').all(resellerId);
-  if (accounts.some((account) => account.status !== 'missing_remote')) assertConfigured();
   for (const account of accounts) {
     if (account.status !== 'missing_remote') {
-      await api.deleteClient(account.email, JSON.parse(account.inbound_ids_json));
+      assertConfigured(account.panel_id);
+      await apiForAccount(account).deleteClient(account.email, JSON.parse(account.inbound_ids_json));
     }
   }
   db.prepare('DELETE FROM xui_clients WHERE reseller_id = ?').run(resellerId);
 }
 
-function countManagedClientsForInbound(inboundId) {
-  const rows = db.prepare('SELECT inbound_ids_json FROM xui_clients WHERE deleted = 0').all();
+function countManagedClientsForInbound(inboundId, panelId = 'default') {
+  const rows = db.prepare('SELECT inbound_ids_json FROM xui_clients WHERE panel_id = ? AND deleted = 0').all(panelId);
   return rows.filter((row) => JSON.parse(row.inbound_ids_json).includes(Number(inboundId))).length;
 }
 
@@ -857,12 +1015,19 @@ function countManagedClients() {
 
 module.exports = {
   api,
+  getApi,
+  listPanels,
+  isAnyConfigured,
   isConfigured,
   getConfigurationError,
+  getPanelId,
+  getDefaultPanelSettings,
+  saveDefaultPanelSettings,
   listInbounds,
   listEnabledInbounds,
   listEnabledVlessInbounds,
   getOnlineEmails,
+  getOnlineEmailsByPanel,
   getAllowedInboundIds,
   getAllowedMobileProfiles,
   getResellerImportPreview,

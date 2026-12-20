@@ -15,6 +15,25 @@
     <% if (syncWarning) { %>
       <div class="alert"><b><%= t('xui.reseller.sync_warning') %></b><div><%= syncWarning %></div></div>
     <% } %>
+    <% if (generatedUsageLink) { %>
+      <section class="usage-link-created"
+               data-generated-usage-link
+               data-token="<%= generatedUsageLink.token %>"
+               data-client-id="<%= generatedUsageLink.clientId %>"
+               data-copy-usage-label="<%= t('clients.share.link_label') %>"
+               data-copy-label="<%= t('clients.share.copy') %>">
+        <div>
+          <strong><%= t('clients.share.copy') %></strong>
+          <p><%= lang === 'en' ? 'This private link can be copied again from the account actions menu.' : 'Ce lien privé peut être recopié depuis le menu d’actions du compte.' %></p>
+        </div>
+        <div class="usage-link-copy-row">
+          <input type="text" readonly data-generated-usage-url aria-label="<%= t('clients.share.copy') %>">
+          <button type="button" class="btn small"
+                  data-copy-generated-usage-link
+                  data-copy-error-label="<%= t('clients.share.copy_error') %>"><%= t('clients.share.copy') %></button>
+        </div>
+      </section>
+    <% } %>
 
     <% if (!accessAllowed) { %><div class="alert error"><%= t('xui.reseller.no_access') %></div><% } %>
     <% if (connectionError) { %><div class="alert error"><%= connectionError %></div><% } %>
@@ -132,6 +151,23 @@
                       <div class="action-menu" data-action-menu>
                         <button type="button" class="action-menu-toggle" data-menu-toggle aria-haspopup="true" aria-expanded="false" aria-label="<%= t('clients.btn.actions') %>">•••</button>
                         <div class="action-menu-dropdown">
+                          <% if (account.usage_share_token_hash) { %>
+                            <form method="POST" action="/reseller/xui/clients/<%= account.id %>/copy-usage-link" class="inline">
+                              <button class="action-menu-item" type="submit"><%= t('clients.btn.copy_usage_link') %></button>
+                            </form>
+                          <% } %>
+                          <form method="POST" action="/reseller/xui/clients/<%= account.id %>/usage-link" class="inline"
+                                data-confirm="<%= account.usage_share_token_hash ? t('clients.share.rotate_confirm') : '' %>"
+                                onsubmit="return !this.dataset.confirm || confirm(this.dataset.confirm);">
+                            <button class="action-menu-item" type="submit"><%= account.usage_share_token_hash ? t('clients.btn.rotate_usage_link') : t('clients.btn.create_usage_link') %></button>
+                          </form>
+                          <% if (account.usage_share_token_hash) { %>
+                            <form method="POST" action="/reseller/xui/clients/<%= account.id %>/revoke-usage-link" class="inline"
+                                  data-confirm="<%= t('clients.share.revoke_confirm') %>"
+                                  onsubmit="return confirm(this.dataset.confirm);">
+                              <button class="action-menu-item danger" type="submit"><%= t('clients.btn.revoke_usage_link') %></button>
+                            </form>
+                          <% } %>
                           <a class="action-menu-item" href="/reseller/xui/clients/<%= account.id %>/links"><%= t('xui.reseller.links') %></a>
                           <button type="button" class="action-menu-item" onclick="toggleRow('xui-edit-<%= account.id %>')"><%= t('clients.btn.edit') %></button>
                           <% if (account.status === 'active') { %>

@@ -46,7 +46,8 @@ const mockModules = new Map([
   }],
   [paths[1], {
     XUI_API_URL: 'http://127.0.0.1:2053/base',
-    XUI_API_TOKEN: 'test-token'
+    XUI_API_TOKEN: 'test-token',
+    USAGE_LINK_ENCRYPTION_KEY: 'test-usage-link-encryption-key'
   }],
   [paths[2], { log: () => {} }],
   [paths[3], { assertCanCreateClient: () => {} }],
@@ -66,6 +67,7 @@ for (const [path, exports] of mockModules) {
 }
 
 const xuiAccounts = require('../lib/xuiAccounts');
+const usageShare = require('../lib/usageShare');
 
 test('reseller VLESS creation uses the selected active VLESS inbound only', async () => {
   await xuiAccounts.createClient(7, {
@@ -78,7 +80,8 @@ test('reseller VLESS creation uses the selected active VLESS inbound only', asyn
   assert.deepEqual(createdClients[0].inboundIds, [12]);
   assert.equal(createdClients[0].client.email, 'Important Client 2026');
   assert.match(createdClients[0].client.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-  assert.deepEqual(JSON.parse(savedAccounts[0][2]), [12]);
+  assert.deepEqual(JSON.parse(savedAccounts[0][3]), [12]);
+  assert.equal(usageShare.decryptToken(savedAccounts[0][9], savedAccounts[0][8]).length, 64);
 
   await assert.rejects(
     xuiAccounts.createClient(7, {

@@ -36,6 +36,7 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
     loaded: true,
     exports: {
       prepare: (sql) => ({
+        get: () => null,
         all: () => sql.includes('FROM xui_clients') ? [account] : [],
         run: (...args) => writes.push({ sql, args })
       }),
@@ -48,7 +49,8 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
     loaded: true,
     exports: {
       XUI_API_URL: 'http://127.0.0.1:2053/base',
-      XUI_API_TOKEN: 'test-token'
+      XUI_API_TOKEN: 'test-token',
+      USAGE_LINK_ENCRYPTION_KEY: 'test-usage-link-encryption-key'
     }
   };
   require.cache[auditPath] = {

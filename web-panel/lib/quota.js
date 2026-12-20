@@ -45,7 +45,7 @@ function buildLiveUsageSnapshot(
   const system = require('./system');
   const onlineCounts = onlineSshCounts || system.getOnlineSshCounts();
   const xuiClients = db.prepare(
-    'SELECT id, email, quota_gb, usage_gb, status FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
+    'SELECT id, panel_id, email, quota_gb, usage_gb, status FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
   ).all(reseller.id);
   let consumedActiveGb = 0;
   let onlineClientCount = 0;
@@ -70,7 +70,10 @@ function buildLiveUsageSnapshot(
   });
   const xuiClientSnapshots = xuiClients.map((client) => {
     const usageGb = Number(client.usage_gb) || 0;
-    const onlineCount = onlineXuiEmails.has(String(client.email).toLowerCase()) ? 1 : 0;
+    const panelEmails = onlineXuiEmails instanceof Map
+      ? onlineXuiEmails.get(client.panel_id || 'default')
+      : onlineXuiEmails;
+    const onlineCount = panelEmails && panelEmails.has(String(client.email).toLowerCase()) ? 1 : 0;
     consumedActiveGb += usageGb;
     onlineClientCount += onlineCount;
     return {
@@ -116,7 +119,7 @@ function getResellerLiveUsage(reseller, onlineXuiEmails = new Set(), onlineSshCo
 function getResellerStats(reseller, onlineXuiEmails = new Set(), onlineSshCounts) {
   const active = getActiveClients(reseller.id);
   const xuiClients = db.prepare(
-    'SELECT id, email, quota_gb, usage_gb, expiry_date, status FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
+    'SELECT id, panel_id, email, quota_gb, usage_gb, expiry_date, status FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
   ).all(reseller.id);
   const allocated = getAllocatedQuotaSum(reseller.id);
   const totalCommitted = allocated + (reseller.consumed_quota_gb || 0);

@@ -507,6 +507,22 @@
     window.setInterval(poll, 5000);
   }
 
+  function attachXuiPanelSelectors() {
+    document.querySelectorAll('[data-xui-panel-selector]').forEach((selector) => {
+      const form = selector.closest('form');
+      if (!form) return;
+      const update = () => {
+        form.querySelectorAll('[data-xui-panel-options]').forEach((options) => {
+          const visible = options.dataset.xuiPanelOptions === selector.value;
+          options.hidden = !visible;
+          options.disabled = !visible;
+        });
+      };
+      selector.addEventListener('change', update);
+      update();
+    });
+  }
+
   function initAll() {
     attachPasswordToggles();
     attachActionMenus();
@@ -514,6 +530,7 @@
     attachLiveSystemUpdates();
     attachClientFilters();
     attachGeneratedUsageLink();
+    attachXuiPanelSelectors();
     attachLiveUsageUpdates();
   }
 

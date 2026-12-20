@@ -27,14 +27,15 @@ router.get('/live-usage', async (req, res) => {
   const xuiCount = db.prepare(
     'SELECT COUNT(*) AS count FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
   ).get(reseller.id).count;
+  const panelId = xuiAccounts.getPanelId(reseller);
   let onlineXuiEmails = new Set();
   if (xuiCount > 0) {
-    if (!xuiAccounts.isConfigured()) {
-      return res.status(503).json({ error: xuiAccounts.getConfigurationError() });
+    if (!xuiAccounts.isConfigured(panelId)) {
+      return res.status(503).json({ error: xuiAccounts.getConfigurationError(panelId) });
     }
     try {
-      await xuiAccounts.refreshUsage();
-      onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+      await xuiAccounts.refreshUsage({ panelId });
+      onlineXuiEmails = await xuiAccounts.getOnlineEmails(panelId);
     } catch (error) {
       return res.status(503).json({ error: error.message });
     }
@@ -50,16 +51,17 @@ router.get('/live-usage', async (req, res) => {
 router.get('/', async (req, res) => {
   const reseller = loadSelf(req);
   if (!reseller) return res.redirect('/login');
+  const panelId = xuiAccounts.getPanelId(reseller);
   const hasXuiAccounts = xuiAccounts.listAccounts(reseller.id).length > 0;
   let xuiSyncWarning = null;
   let onlineXuiEmails = new Set();
   if (hasXuiAccounts) {
-    if (!xuiAccounts.isConfigured()) {
-      xuiSyncWarning = xuiAccounts.getConfigurationError();
+    if (!xuiAccounts.isConfigured(panelId)) {
+      xuiSyncWarning = xuiAccounts.getConfigurationError(panelId);
     } else {
       try {
-        await xuiAccounts.refreshUsage();
-        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+        await xuiAccounts.refreshUsage({ panelId });
+        onlineXuiEmails = await xuiAccounts.getOnlineEmails(panelId);
       } catch (error) {
         xuiSyncWarning = error.message;
       }

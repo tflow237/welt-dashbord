@@ -26,6 +26,9 @@ let nextResellerId = 1;
 let nextClientId = 1;
 const db = {
   prepare(query) {
+    if (query.startsWith('SELECT value FROM panel_settings')) {
+      return { get: () => null };
+    }
     if (query.includes('SELECT email, reseller_id FROM xui_clients')) {
       return { all: () => clientRows.filter((row) => !row.deleted).map(({ email, reseller_id }) => ({ email, reseller_id })) };
     }
@@ -37,7 +40,7 @@ const db = {
     }
     if (query.includes('INSERT INTO resellers')) {
       return {
-        run: (username, password_hash, data_quota_gb, max_users, allowed_inbound_ids_json, notes) => {
+        run: (username, password_hash, data_quota_gb, max_users, allowed_inbound_ids_json, xui_panel_id, notes) => {
           const row = {
             id: nextResellerId++,
             username,
@@ -46,6 +49,7 @@ const db = {
             max_users,
             protocols: '["xui"]',
             allowed_inbound_ids_json,
+            xui_panel_id,
             mobile_profiles_json: '["xray"]',
             password_setup_required: 1,
             status: 'active',
@@ -72,10 +76,11 @@ const db = {
     }
     if (query.includes('INSERT INTO xui_clients')) {
       return {
-        run: (reseller_id, email, inbound_ids_json, quota_gb, expiry_date, usage_gb, last_up_bytes, last_down_bytes, status) => {
+        run: (reseller_id, panel_id, email, inbound_ids_json, quota_gb, expiry_date, usage_gb, last_up_bytes, last_down_bytes, status) => {
           clientRows.push({
             id: nextClientId++,
             reseller_id,
+            panel_id,
             email,
             inbound_ids_json,
             quota_gb,

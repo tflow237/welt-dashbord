@@ -27,7 +27,7 @@
                data-copy-label="<%= t('clients.share.copy') %>">
         <div>
           <strong><%= t('clients.share.copy') %></strong>
-          <p><%= t('clients.share.created_once') %></p>
+          <p><%= lang === 'en' ? 'This private link can be copied again from the account actions menu.' : 'Ce lien privé peut être recopié depuis le menu d’actions du compte.' %></p>
         </div>
         <div class="usage-link-copy-row">
           <input type="text" readonly data-generated-usage-url aria-label="<%= t('clients.share.copy') %>">

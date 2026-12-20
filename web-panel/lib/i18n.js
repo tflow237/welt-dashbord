@@ -286,6 +286,7 @@ const DICT = {
   'clients.btn.actions': { fr: 'Actions', en: 'Actions' },
   'clients.btn.copy_info': { fr: 'Copier les infos', en: 'Copy info' },
   'clients.btn.create_usage_link': { fr: 'Créer le lien de consommation', en: 'Create usage link' },
+  'clients.btn.copy_usage_link': { fr: 'Copier le lien de consommation', en: 'Copy usage link' },
   'clients.btn.rotate_usage_link': { fr: 'Renouveler le lien de consommation', en: 'Rotate usage link' },
   'clients.btn.revoke_usage_link': { fr: 'Révoquer le lien de consommation', en: 'Revoke usage link' },
   'clients.share.rotate_confirm': { fr: 'Créer un nouveau lien invalidera le précédent. Continuer ?', en: 'Creating a new link will invalidate the previous one. Continue?' },

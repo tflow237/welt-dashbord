@@ -2,6 +2,8 @@ const express = require('express');
 const QRCode = require('qrcode');
 const db = require('../db/database');
 const quota = require('../lib/quota');
+const usageShare = require('../lib/usageShare');
+const audit = require('../lib/audit');
 const xuiAccounts = require('../lib/xuiAccounts');
 const { requireReseller } = require('../middleware/auth');
 
@@ -30,19 +32,20 @@ function requireXuiAccess(req, res, next) {
 
 router.get('/', async (req, res) => {
   const reseller = req.xuiReseller;
+  const panelId = xuiAccounts.getPanelId(reseller);
   const accessAllowed = hasXuiAccess(reseller);
   const accounts = xuiAccounts.listAccounts(reseller.id);
   let inbounds = [];
   let vlessInbounds = [];
   let connectionError = (accessAllowed || accounts.length > 0)
-    ? xuiAccounts.getConfigurationError()
+    ? xuiAccounts.getConfigurationError(panelId)
     : null;
   let syncWarning = null;
   let onlineXuiEmails = new Set();
   if ((accessAllowed || accounts.length > 0) && !connectionError) {
     if (accessAllowed) {
       try {
-        inbounds = await xuiAccounts.listEnabledInbounds();
+        inbounds = await xuiAccounts.listEnabledInbounds(panelId);
         const allowedIds = new Set(xuiAccounts.getAllowedInboundIds(reseller));
         vlessInbounds = inbounds.filter((inbound) =>
           String(inbound.protocol || '').toLowerCase() === 'vless' &&
@@ -53,9 +56,9 @@ router.get('/', async (req, res) => {
       }
     }
     try {
-      await xuiAccounts.refreshUsage();
+      await xuiAccounts.refreshUsage({ panelId });
       if (accounts.length > 0) {
-        onlineXuiEmails = await xuiAccounts.getOnlineEmails();
+        onlineXuiEmails = await xuiAccounts.getOnlineEmails(panelId);
       }
     } catch (error) {
       syncWarning = error.message;
@@ -71,6 +74,11 @@ router.get('/', async (req, res) => {
     inboundLabels: account.inboundIds.map((id) => inboundNames.get(Number(id)) || `#${id}`)
   }));
   const onlineXuiClientCount = accountRows.filter((account) => account.onlineCount > 0).length;
+  const generatedUsageLink = req.session.generatedUsageLink
+    && String(req.session.generatedUsageLink.clientId).startsWith('xui-')
+    ? req.session.generatedUsageLink
+    : null;
+  if (generatedUsageLink) delete req.session.generatedUsageLink;
 
   res.set('Cache-Control', 'no-store');
   res.render('reseller/xui', {
@@ -81,6 +89,8 @@ router.get('/', async (req, res) => {
     accounts: accountRows,
     stats: quota.getResellerStats(reseller, onlineXuiEmails),
     onlineXuiClientCount,
+    panelName: xuiAccounts.listPanels().find((panel) => panel.id === panelId)?.name || panelId,
+    generatedUsageLink,
     inbounds,
     vlessInbounds,
     connectionError,
@@ -92,11 +102,77 @@ router.get('/', async (req, res) => {
 
 router.post('/clients', requireXuiAccess, async (req, res) => {
   try {
-    await xuiAccounts.createClient(req.xuiReseller.id, req.body, {
+    const account = await xuiAccounts.createClient(req.xuiReseller.id, req.body, {
       type: 'reseller',
       name: req.session.username
     });
-    res.redirect('/reseller/xui?success=' + encodeURIComponent('Compte XUI créé.'));
+    req.session.generatedUsageLink = {
+      clientId: `xui-${account.id}`,
+      token: account.usageShareToken
+    };
+    res.redirect('/reseller/xui?success=' + encodeURIComponent('Compte VLESS créé; lien de consommation prêt à copier.'));
+  } catch (error) {
+    res.redirect('/reseller/xui?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/usage-link', async (req, res) => {
+  const reseller = req.xuiReseller;
+  const account = db.prepare(
+    'SELECT id, expiry_date FROM xui_clients WHERE id = ? AND reseller_id = ? AND deleted = 0'
+  ).get(req.params.clientId, reseller.id);
+  if (!account) return res.redirect('/reseller/xui?error=' + encodeURIComponent('Compte VLESS introuvable.'));
+  try {
+    if (usageShare.isExpiredDate(account.expiry_date)) {
+      throw new Error('Le compte VLESS est déjà expiré.');
+    }
+    const token = usageShare.rotateForXuiClient(account.id);
+    req.session.generatedUsageLink = { clientId: `xui-${account.id}`, token };
+    audit.log(
+      'reseller',
+      req.session.username,
+      'xui_usage_link_rotate',
+      `Création ou renouvellement du lien de consommation du compte VLESS #${account.id}`,
+      reseller.id
+    );
+    res.redirect('/reseller/xui?success=' + encodeURIComponent('Nouveau lien de consommation créé.'));
+  } catch (error) {
+    res.redirect('/reseller/xui?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/copy-usage-link', (req, res) => {
+  const reseller = req.xuiReseller;
+  const account = db.prepare(
+    'SELECT id FROM xui_clients WHERE id = ? AND reseller_id = ? AND deleted = 0'
+  ).get(req.params.clientId, reseller.id);
+  if (!account) return res.redirect('/reseller/xui?error=' + encodeURIComponent('Compte VLESS introuvable.'));
+  try {
+    const token = usageShare.getTokenForXuiClient(account.id);
+    if (!token) throw new Error('Aucun lien de consommation actif. Crée un lien avant de le copier.');
+    req.session.generatedUsageLink = { clientId: `xui-${account.id}`, token };
+    res.redirect('/reseller/xui?success=' + encodeURIComponent('Lien de consommation prêt à être copié.'));
+  } catch (error) {
+    res.redirect('/reseller/xui?error=' + encodeURIComponent(error.message));
+  }
+});
+
+router.post('/clients/:clientId/revoke-usage-link', (req, res) => {
+  const reseller = req.xuiReseller;
+  const account = db.prepare(
+    'SELECT id FROM xui_clients WHERE id = ? AND reseller_id = ? AND deleted = 0'
+  ).get(req.params.clientId, reseller.id);
+  if (!account) return res.redirect('/reseller/xui?error=' + encodeURIComponent('Compte VLESS introuvable.'));
+  try {
+    usageShare.revokeForXuiClient(account.id);
+    audit.log(
+      'reseller',
+      req.session.username,
+      'xui_usage_link_revoke',
+      `Révocation du lien de consommation du compte VLESS #${account.id}`,
+      reseller.id
+    );
+    res.redirect('/reseller/xui?success=' + encodeURIComponent('Lien de consommation révoqué.'));
   } catch (error) {
     res.redirect('/reseller/xui?error=' + encodeURIComponent(error.message));
   }

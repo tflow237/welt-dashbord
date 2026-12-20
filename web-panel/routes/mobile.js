@@ -137,7 +137,7 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
       password = clients.getClientPassword(client);
       if (!password) return res.status(503).json({ error: 'Les identifiants SSH du compte sont indisponibles.' });
     } else {
-      const clientUuid = await xuiAccounts.getClientUuid(client.email);
+      const clientUuid = await xuiAccounts.getClientUuid(client.email, client.panel_id || 'default');
       template.CoreConfig = mobileProfileStore.bindXuiClientUuid(template.CoreConfig, clientUuid);
     }
   } catch (e) {

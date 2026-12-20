@@ -176,6 +176,23 @@
             </button>
             <div class="action-menu-dropdown">
               <% if (c.type === 'xui') { %>
+                <% if (c.usage_share_token_hash) { %>
+                  <form method="POST" action="<%= clientActionBase %>/<%= c.id %>/copy-usage-link" class="inline">
+                    <button class="action-menu-item" type="submit"><%= t('clients.btn.copy_usage_link') %></button>
+                  </form>
+                <% } %>
+                <form method="POST" action="<%= clientActionBase %>/<%= c.id %>/usage-link" class="inline"
+                      data-confirm="<%= c.usage_share_token_hash ? t('clients.share.rotate_confirm') : '' %>"
+                      onsubmit="return !this.dataset.confirm || confirm(this.dataset.confirm);">
+                  <button class="action-menu-item" type="submit"><%= c.usage_share_token_hash ? t('clients.btn.rotate_usage_link') : t('clients.btn.create_usage_link') %></button>
+                </form>
+                <% if (c.usage_share_token_hash) { %>
+                  <form method="POST" action="<%= clientActionBase %>/<%= c.id %>/revoke-usage-link" class="inline"
+                        data-confirm="<%= t('clients.share.revoke_confirm') %>"
+                        onsubmit="return confirm(this.dataset.confirm);">
+                    <button class="action-menu-item danger" type="submit"><%= t('clients.btn.revoke_usage_link') %></button>
+                  </form>
+                <% } %>
                 <a class="action-menu-item" href="<%= clientActionBase %>/<%= c.id %>/links"><%= t('xui.reseller.links') %></a>
               <% } else { %>
                 <button type="button" class="action-menu-item" data-copy-target="copy-<%= clientRowKey %>" data-copied-label="<%= t('common.copied') %>"><%= t('clients.btn.copy_info') %></button>

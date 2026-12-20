@@ -74,7 +74,7 @@ function createClient(resellerId, input, actor) {
 
   const shareToken = usageShare.createTokenPair();
   const stmt = db.prepare(
-    "INSERT INTO clients (reseller_id, type, identifier, protocols, max_connections, quota_gb, expiry_date, mobile_id_hash, status, usage_share_token_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)"
+    "INSERT INTO clients (reseller_id, type, identifier, protocols, max_connections, quota_gb, expiry_date, mobile_id_hash, status, usage_share_token_hash, usage_share_token_encrypted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)"
   );
   const info = stmt.run(
     resellerId,
@@ -85,7 +85,8 @@ function createClient(resellerId, input, actor) {
     quotaGb,
     input.expiryDate || null,
     mobileIdHash,
-    shareToken.tokenHash
+    shareToken.tokenHash,
+    shareToken.encryptedToken
   );
 
   audit.log(actor.type, actor.name, 'client_create',
