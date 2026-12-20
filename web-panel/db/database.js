@@ -60,13 +60,38 @@ CREATE TABLE IF NOT EXISTS mobile_free_data_devices (
 CREATE TABLE IF NOT EXISTS xui_inbound_mobile_profiles (
   panel_id TEXT NOT NULL,
   inbound_id INTEGER NOT NULL,
-  profile_slot TEXT NOT NULL CHECK (profile_slot IN ('v2ray1', 'v2ray2', 'v2ray3')),
+  profile_slot TEXT NOT NULL CHECK (profile_slot IN ('xray', 'v2ray1', 'v2ray2', 'v2ray3')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (panel_id, inbound_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_clients_reseller ON clients(reseller_id);
 `);
+
+const inboundMobileProfilesSchema = db.prepare(`
+  SELECT sql FROM sqlite_master
+  WHERE type = 'table' AND name = 'xui_inbound_mobile_profiles'
+`).get();
+if (inboundMobileProfilesSchema && !inboundMobileProfilesSchema.sql.includes("'xray'")) {
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE xui_inbound_mobile_profiles_migration (
+        panel_id TEXT NOT NULL,
+        inbound_id INTEGER NOT NULL,
+        profile_slot TEXT NOT NULL CHECK (profile_slot IN ('xray', 'v2ray1', 'v2ray2', 'v2ray3')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (panel_id, inbound_id)
+      )
+    `);
+    db.exec(`
+      INSERT INTO xui_inbound_mobile_profiles_migration (panel_id, inbound_id, profile_slot, updated_at)
+      SELECT panel_id, inbound_id, profile_slot, updated_at
+      FROM xui_inbound_mobile_profiles
+    `);
+    db.exec('DROP TABLE xui_inbound_mobile_profiles');
+    db.exec('ALTER TABLE xui_inbound_mobile_profiles_migration RENAME TO xui_inbound_mobile_profiles');
+  })();
+}
 
 try {
   db.exec("ALTER TABLE resellers ADD COLUMN allowed_inbound_ids_json TEXT NOT NULL DEFAULT '[]'");

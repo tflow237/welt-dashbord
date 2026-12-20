@@ -1,13 +1,13 @@
 const db = require('../db/database');
 
-const PROFILE_SLOTS = new Set(['v2ray1', 'v2ray2', 'v2ray3']);
+const PROFILE_SLOTS = new Set(['xray', 'v2ray1', 'v2ray2', 'v2ray3']);
 const PANEL_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 function normalizeProfileSlot(value) {
   if (value == null || value === '') return null;
   const slot = String(value).trim().toLowerCase();
   if (!PROFILE_SLOTS.has(slot)) {
-    throw new Error('Choisis un profil mobile V2RAY1, V2RAY2 ou V2RAY3.');
+    throw new Error('Choisis un profil mobile XRAY, V2RAY1, V2RAY2 ou V2RAY3.');
   }
   return slot;
 }

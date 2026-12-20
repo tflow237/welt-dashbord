@@ -159,7 +159,7 @@
 
     <div class="panel">
       <div class="panel-head"><h2><%= t('xui.admin.inbounds') %></h2></div>
-      <p class="muted">Attribue un profil V2Ray à chaque inbound VLESS; le revendeur associé doit être autorisé à utiliser le moteur mobile V2Ray.</p>
+      <p class="muted">Attribue un profil Xray ou V2Ray à chaque inbound VLESS; le revendeur associé doit être autorisé à utiliser le moteur mobile correspondant.</p>
       <% if (!inbounds.length) { %>
         <div class="empty-state"><%= t('xui.admin.no_inbounds') %></div>
       <% } else { %>
@@ -184,7 +184,7 @@
                         <input type="hidden" name="panelId" value="<%= panelId %>">
                         <select name="profileSlot">
                           <option value="" <%= !inbound.mobileProfileSlot ? 'selected' : '' %>>Automatique</option>
-                          <% ['v2ray1', 'v2ray2', 'v2ray3'].forEach((slot) => { %>
+                          <% ['xray', 'v2ray1', 'v2ray2', 'v2ray3'].forEach((slot) => { %>
                             <option value="<%= slot %>" <%= inbound.mobileProfileSlot === slot ? 'selected' : '' %>><%= slot.toUpperCase() %></option>
                           <% }) %>
                         </select>

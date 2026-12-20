@@ -35,12 +35,13 @@ require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: d
 delete require.cache[storePath];
 const store = require('../lib/xuiInboundMobileProfiles');
 
-test('mobile V2Ray profiles are isolated by panel and inbound', () => {
+test('mobile profiles are isolated by panel and inbound', () => {
   store.setForInbound('default', 1, 'v2ray1');
   store.setForInbound('default', 2, 'v2ray3');
+  store.setForInbound('default', 3, 'XRAY');
   store.setForInbound('panel2', 1, 'v2ray2');
 
-  assert.deepEqual(store.listForPanel('default'), { 1: 'v2ray1', 2: 'v2ray3' });
+  assert.deepEqual(store.listForPanel('default'), { 1: 'v2ray1', 2: 'v2ray3', 3: 'xray' });
   assert.deepEqual(store.listForPanel('panel2'), { 1: 'v2ray2' });
   assert.equal(store.getSlotForAccount({
     panel_id: 'default',
@@ -62,14 +63,14 @@ test('accounts spanning inbounds with conflicting profile assignments fail expli
   }), 'v2ray2');
 });
 
-test('clearing an inbound profile restores automatic selection and rejects other engines', () => {
+test('clearing an inbound profile restores automatic selection and rejects unsupported engines', () => {
   store.setForInbound('default', 1, 'v2ray1');
   assert.equal(store.setForInbound('default', 1, ''), null);
   assert.equal(store.getSlotForAccount({
     panel_id: 'default',
     inbound_ids_json: '[1]'
   }), null);
-  assert.throws(() => store.setForInbound('default', 1, 'xray'), /V2RAY1/);
+  assert.throws(() => store.setForInbound('default', 1, 'ssh'), /XRAY/);
 });
 
 test.after(() => {

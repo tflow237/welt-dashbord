@@ -168,9 +168,10 @@ sending it to the app. SSH credentials are only added to SSH profiles. The
 Android app uses the bundled Xray Core runtime for both Xray and
 V2Ray-compatible JSON.
 
-Admins can assign **V2RAY1**, **V2RAY2**, or **V2RAY3** to each VLESS inbound
-from **Tunnels 3x-ui**. The mobile profile update then uses the slot assigned
-to the linked account's inbound; no slot selection is shown in the app. If an
+Admins can assign **XRAY**, **V2RAY1**, **V2RAY2**, or **V2RAY3** to each VLESS
+inbound from **Tunnels 3x-ui**. The mobile profile update then uses the slot
+assigned to the linked account's inbound; no slot selection is shown in the
+app. The reseller must be allowed to use the assigned profile's engine. If an
 account spans multiple inbounds with different assignments, update the inbound
 assignments to use one common slot.
 
