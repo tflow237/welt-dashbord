@@ -13,7 +13,7 @@ const { applyTrafficSample } = require('./xuiMetrics');
 const { parseQuotaGb, quotaGbToBytes, needsQuotaUnitRepair } = require('./xuiValues');
 const mobileIdentity = require('./mobileIdentity');
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const panels = createXuiPanels(config, createXuiApi, () => xuiPanelStore.getDefaultPanelConfig());
+const panels = createXuiPanels(config, createXuiApi, () => xuiPanelStore.getStoredPanelConfigs());
 const api = panels.getDefaultApi();
 
 const lastUsageRefreshByPanel = new Map();
@@ -56,22 +56,26 @@ function getApi(panelId = 'default') {
   return panels.getApi(panelId);
 }
 
-function getDefaultPanelSettings() {
+function getPanelSettings(panelId = 'default') {
   let current = null;
   try {
-    current = panels.getPanelConfig('default');
+    current = panels.getPanelConfig(panelId);
   } catch {
     current = null;
   }
-  current = current || {
+  current = current || (panelId === 'default' ? {
+    id: 'default',
+    name: '3x-ui',
     url: config.XUI_API_URL,
     allowedHosts: config.XUI_API_ALLOWED_HOSTS,
     token: config.XUI_API_TOKEN,
     username: config.XUI_API_USERNAME,
     password: config.XUI_API_PASSWORD,
     tlsServerName: config.XUI_API_TLS_SERVER_NAME
-  };
+  } : { id: panelId, name: '', url: '', allowedHosts: [], token: '', username: '', password: '', tlsServerName: '' });
   return {
+    id: current.id || panelId,
+    name: current.name || '',
     url: current.url || '',
     allowedHosts: Array.isArray(current.allowedHosts)
       ? current.allowedHosts.join(', ')
@@ -80,18 +84,30 @@ function getDefaultPanelSettings() {
     username: current.username || '',
     hasToken: Boolean(current.token),
     hasPassword: Boolean(current.password),
-    name: current.name || '3x-ui'
+    configured: Boolean(current.url)
   };
 }
 
-async function saveDefaultPanelSettings(input, actor) {
+function getDefaultPanelSettings() {
+  return getPanelSettings('default');
+}
+
+async function savePanelSettings(input, actor) {
+  const panelId = String(input.panelId || 'default').trim();
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(panelId)) {
+    throw new Error('L’identifiant du panel doit contenir 1 à 32 caractères minuscules, chiffres, tirets ou underscores.');
+  }
   const current = (() => {
     try {
-      return panels.getPanelConfig('default');
+      return panels.getPanelConfig(panelId);
     } catch {
       return null;
     }
   })() || {};
+  const name = String(input.name || current.name || '').trim();
+  if (!name || name.length > 80) {
+    throw new Error('Le nom du panel doit contenir de 1 à 80 caractères.');
+  }
   const url = String(input.url || '').trim();
   const allowedHosts = String(input.allowedHosts || '')
     .split(',').map((host) => host.trim()).filter(Boolean);
@@ -108,8 +124,8 @@ async function saveDefaultPanelSettings(input, actor) {
   }
 
   const settings = {
-    id: 'default',
-    name: current.name || '3x-ui',
+    id: panelId,
+    name,
     url,
     allowedHosts,
     token: tokenInput || (clearToken ? '' : current.token || ''),
@@ -117,7 +133,7 @@ async function saveDefaultPanelSettings(input, actor) {
     password: passwordInput || (clearPassword ? '' : current.password || ''),
     tlsServerName
   };
-  readPanelConfigs(config, settings);
+  readPanelConfigs(config, [settings]);
   const testApi = createXuiApi({
     baseUrl: settings.url,
     allowedHosts: settings.allowedHosts,
@@ -136,25 +152,29 @@ async function saveDefaultPanelSettings(input, actor) {
     throw new Error('Connexion établie, mais 3x-ui a renvoyé une liste d’inbounds invalide.');
   }
 
-  xuiPanelStore.saveDefaultPanelConfig(settings);
+  xuiPanelStore.savePanelConfig(settings);
   panels.reload();
-  lastUsageRefreshByPanel.delete('default');
-  cachedOnlineEmails.delete('default');
-  onlineClientRefreshes.delete('default');
+  lastUsageRefreshByPanel.delete(panelId);
+  cachedOnlineEmails.delete(panelId);
+  onlineClientRefreshes.delete(panelId);
   audit.log(actor.type, actor.name, 'xui_panel_configure',
-    'Configuration du panel 3x-ui mise à jour depuis l’interface web', null);
+    `Configuration du panel 3x-ui "${panelId}" mise à jour depuis l’interface web`, null);
 
   const trackedCount = db.prepare(
-    "SELECT COUNT(*) AS count FROM xui_clients WHERE panel_id = 'default' AND deleted = 0"
-  ).get().count;
+    'SELECT COUNT(*) AS count FROM xui_clients WHERE panel_id = ? AND deleted = 0'
+  ).get(panelId).count;
   if (trackedCount > 0) {
     try {
-      await refreshUsage({ force: true, panelId: 'default' });
+      await refreshUsage({ force: true, panelId });
     } catch (error) {
       throw new Error(`Connexion enregistrée, mais la synchronisation du trafic a échoué : ${error.message}`);
     }
   }
   return { inboundCount: inbounds.length, synced: trackedCount > 0 };
+}
+
+async function saveDefaultPanelSettings(input, actor) {
+  return savePanelSettings({ ...input, panelId: 'default', name: input.name || '3x-ui' }, actor);
 }
 
 function isAnyConfigured() {
@@ -1021,7 +1041,9 @@ module.exports = {
   isConfigured,
   getConfigurationError,
   getPanelId,
+  getPanelSettings,
   getDefaultPanelSettings,
+  savePanelSettings,
   saveDefaultPanelSettings,
   listInbounds,
   listEnabledInbounds,

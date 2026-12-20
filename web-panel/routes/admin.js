@@ -8,6 +8,7 @@ const connectionInfo = require('../lib/connectionInfo');
 const config = require('../config');
 const system = require('../lib/system');
 const mobileProfileStore = require('../lib/mobileProfileStore');
+const mobileFreeDataStore = require('../lib/mobileFreeDataStore');
 const usageShare = require('../lib/usageShare');
 const xuiAccounts = require('../lib/xuiAccounts');
 const { requireAdmin } = require('../middleware/auth');
@@ -133,15 +134,46 @@ router.get('/activity', (req, res) => {
 });
 
 router.get('/mobile-profile', (req, res) => {
-  const engine = ['ssh', 'xray', 'v2ray'].includes(req.query.engine) ? req.query.engine : 'xray';
+  const requestedSlot = req.query.slot || req.query.engine || 'xray';
+  const profileSlot = mobileProfileStore.normalizeSlot(requestedSlot) || 'xray';
+  const engine = mobileProfileStore.engineForSlot(profileSlot);
   res.render('admin/mobile_profile', {
-    profile: mobileProfileStore.getTemplate(engine) || mobileProfileStore.defaultTemplate(engine),
-    profileConfigured: mobileProfileStore.isConfigured(engine),
+    profile: mobileProfileStore.getTemplate(profileSlot) || mobileProfileStore.defaultTemplate(engine),
+    profileConfigured: mobileProfileStore.isConfigured(profileSlot),
+    profileSlot,
     selectedEngine: engine,
+    freeDataSettings: mobileFreeDataStore.getSettings(),
     storageKeyConfigured: mobileProfileStore.isStorageKeyConfigured(),
     error: req.query.error,
     success: req.query.success
   });
+});
+
+router.post('/mobile-free-data', (req, res) => {
+  try {
+    let profile;
+    try {
+      profile = JSON.parse(String(req.body.profile_json || ''));
+    } catch {
+      throw new Error('La configuration FREE DATA doit être un objet JSON valide.');
+    }
+    if (typeof req.body.durationMinutes !== 'string' || !/^\d+$/.test(req.body.durationMinutes)) {
+      throw new Error('La durée FREE DATA doit être comprise entre 5 et 1440 minutes.');
+    }
+    const installationIds = String(req.body.installation_ids || '')
+      .split(/\r?\n/).map((id) => id.trim()).filter(Boolean);
+    const settings = mobileFreeDataStore.saveSettings({
+      profile,
+      installationIds,
+      durationMinutes: Number(req.body.durationMinutes)
+    });
+    audit.log('admin', req.session.username, 'mobile_free_data_update',
+      `Profil FREE DATA mis à jour pour ${settings.installationIds.length} appareil(s)`);
+    res.redirect('/admin/mobile-profile?success=' +
+      encodeURIComponent(`FREE DATA enregistré pour ${settings.installationIds.length} appareil(s).`));
+  } catch (error) {
+    res.redirect('/admin/mobile-profile?error=' + encodeURIComponent(error.message));
+  }
 });
 
 router.post('/mobile-profile', (req, res) => {
@@ -160,13 +192,16 @@ router.post('/mobile-profile', (req, res) => {
     } else {
       template = mobileProfileStore.createTemplateFromForm(req.body);
     }
-    mobileProfileStore.saveTemplate(template);
-    audit.log('admin', req.session.username, 'mobile_profile_update', 'Configuration mobile mise à jour');
-    res.redirect('/admin/mobile-profile?engine=' + encodeURIComponent(template.Engine) +
+    const profileSlot = mobileProfileStore.normalizeSlot(req.body.profileSlot)
+      || (template.Engine === 'v2ray' ? 'v2ray1' : template.Engine);
+    mobileProfileStore.saveTemplate(template, profileSlot);
+    audit.log('admin', req.session.username, 'mobile_profile_update',
+      `Configuration mobile ${profileSlot.toUpperCase()} mise à jour`);
+    res.redirect('/admin/mobile-profile?slot=' + encodeURIComponent(profileSlot) +
       '&success=' + encodeURIComponent('Modèle mobile enregistré et chiffré.'));
   } catch (e) {
-    const engine = ['ssh', 'xray', 'v2ray'].includes(req.body.Engine) ? req.body.Engine : 'xray';
-    res.redirect('/admin/mobile-profile?engine=' + engine + '&error=' + encodeURIComponent(e.message));
+    const profileSlot = mobileProfileStore.normalizeSlot(req.body.profileSlot) || 'xray';
+    res.redirect('/admin/mobile-profile?slot=' + profileSlot + '&error=' + encodeURIComponent(e.message));
   }
 });
 

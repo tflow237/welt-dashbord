@@ -22,19 +22,24 @@
         · <%= profileConfigured ? t('mobile_profile.configured') : t('mobile_profile.not_configured') %>
       </p>
       <div class="checkbox-row" style="margin:12px 0 20px;">
-        <a class="btn small <%= selectedEngine === 'ssh' ? '' : 'subtle' %>" href="/admin/mobile-profile?engine=ssh">Profil SSH</a>
-        <a class="btn small <%= selectedEngine === 'xray' ? '' : 'subtle' %>" href="/admin/mobile-profile?engine=xray">Profil Xray</a>
-        <a class="btn small <%= selectedEngine === 'v2ray' ? '' : 'subtle' %>" href="/admin/mobile-profile?engine=v2ray">Profil V2Ray</a>
+        <% [
+          ['ssh', 'SSH'],
+          ['xray', 'XRAY'],
+          ['v2ray1', 'V2RAY1'],
+          ['v2ray2', 'V2RAY2'],
+          ['v2ray3', 'V2RAY3']
+        ].forEach(([slot, label]) => { %>
+          <a class="btn small <%= profileSlot === slot ? '' : 'subtle' %>" href="/admin/mobile-profile?slot=<%= slot %>"><%= label %></a>
+        <% }) %>
       </div>
       <div class="alert"><%= t('mobile_profile.json_help') %></div>
       <form method="POST" action="/admin/mobile-profile">
+        <input type="hidden" name="profileSlot" value="<%= profileSlot %>">
         <div class="grid-2">
           <div>
             <label for="mobile-engine"><%= t('mobile_profile.engine_label') %></label>
             <select id="mobile-engine" name="Engine">
-              <option value="ssh" <%= profile.Engine === 'ssh' ? 'selected' : '' %>><%= t('mobile_profile.engine_ssh') %></option>
-              <option value="xray" <%= profile.Engine === 'xray' ? 'selected' : '' %>><%= t('mobile_profile.engine_xray') %></option>
-              <option value="v2ray" <%= profile.Engine === 'v2ray' ? 'selected' : '' %>><%= t('mobile_profile.engine_v2ray') %></option>
+              <option value="<%= selectedEngine %>" selected><%= selectedEngine === 'ssh' ? t('mobile_profile.engine_ssh') : selectedEngine === 'xray' ? t('mobile_profile.engine_xray') : t('mobile_profile.engine_v2ray') %></option>
             </select>
           </div>
           <div id="mobile-ssh-options">
@@ -127,6 +132,36 @@
         </div>
 
         <button class="btn" type="submit"><%= t('mobile_profile.save') %></button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>FREE DATA — appareils autorisés</h2></div>
+      <p class="server-stat-hint">
+        Configure un profil séparé et sa durée; seuls les IDs d’installation listés pourront le récupérer depuis le bouton FREE DATA de l’application.
+        Les IDs et la configuration sont chiffrés en base. Laisse la liste vide pour désactiver les nouveaux accès.
+      </p>
+      <% if (freeDataSettings.validUntil > Date.now()) { %>
+        <p class="muted"><%= freeDataSettings.installationIds.length %> appareil(s) autorisé(s); validité restante jusqu’au <%= new Date(freeDataSettings.validUntil).toLocaleString() %>.</p>
+      <% } %>
+      <form method="POST" action="/admin/mobile-free-data">
+        <div class="grid-2">
+          <div>
+            <label for="free-data-duration">Durée (minutes, 5–1440)</label>
+            <input id="free-data-duration" type="number" name="durationMinutes" min="5" max="1440"
+                   value="<%= freeDataSettings.durationMinutes || 360 %>" required>
+          </div>
+          <div>
+            <label for="free-data-installations">IDs d’installation autorisés (un par ligne, depuis Profil → Copier ID)</label>
+            <textarea id="free-data-installations" name="installation_ids" rows="5" maxlength="5000"
+                      placeholder="Colle les IDs d’installation des appareils autorisés"><%= (freeDataSettings.installationIds || []).join('\n') %></textarea>
+          </div>
+        </div>
+        <label for="free-data-profile">Configuration JSON mobile</label>
+        <textarea id="free-data-profile" name="profile_json" rows="12" maxlength="32768" required spellcheck="false"
+                  placeholder="Colle le profil mobile complet en JSON, Engine ssh/xray/v2ray"><%= freeDataSettings.profile ? JSON.stringify(freeDataSettings.profile, null, 2) : '' %></textarea>
+        <p class="server-stat-hint">Cette configuration n’est pas le profil commercial du compte; vérifie le serveur et les identifiants avant de l’envoyer.</p>
+        <button class="btn" type="submit">Enregistrer le profil FREE DATA</button>
       </form>
     </section>
   </main>

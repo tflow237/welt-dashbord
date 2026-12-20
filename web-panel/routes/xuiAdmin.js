@@ -36,6 +36,7 @@ function redirectXuiPage(req, res, key, message, panelId = req.body.panelId) {
 router.get('/', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const panelOptions = xuiAccounts.listPanels();
+  const isNewPanel = req.query.new === '1';
   const defaultPanelId = panelOptions.find((panel) => panel.id === 'default')?.id
     || panelOptions[0]?.id || 'default';
   let panelId;
@@ -83,7 +84,18 @@ router.get('/', async (req, res) => {
       .get(panelId).count,
     panelOptions,
     panelId,
-    defaultPanelSettings: xuiAccounts.getDefaultPanelSettings(),
+    panelSettings: isNewPanel ? {
+      id: '',
+      name: '',
+      url: '',
+      allowedHosts: '',
+      tlsServerName: '',
+      username: '',
+      hasToken: false,
+      hasPassword: false,
+      configured: false
+    } : xuiAccounts.getPanelSettings(panelId),
+    isNewPanel,
     connectionError,
     syncWarning,
     error: req.query.error,
@@ -268,17 +280,33 @@ router.post('/clients/:clientId/revoke-usage-link', (req, res) => {
 });
 
 router.post('/settings', async (req, res) => {
+  const selectedPanelId = String(req.query.panelId || '');
+  const isNewPanel = req.query.new === '1';
   try {
-    const result = await xuiAccounts.saveDefaultPanelSettings(req.body, {
+    const panelId = String(req.body.panelId || 'default');
+    if (!isNewPanel && selectedPanelId) {
+      const selectedSettings = xuiAccounts.getPanelSettings(selectedPanelId);
+      if (selectedSettings.configured && panelId !== selectedPanelId) {
+        throw new Error('L’identifiant d’un panel configuré est fixe. Utilise « Ajouter un panel » pour en créer un autre.');
+      }
+    }
+    if (isNewPanel && xuiAccounts.listPanels().some((panel) => panel.id === panelId && panel.configured)) {
+      throw new Error('Cet identifiant correspond déjà à un panel configuré.');
+    }
+    const result = await xuiAccounts.savePanelSettings(req.body, {
       type: 'admin',
       name: req.session.username
     });
     const message = result.synced
       ? `Connexion 3x-ui vérifiée; ${result.inboundCount} inbound(s) détecté(s) et trafic synchronisé.`
       : `Connexion 3x-ui vérifiée; ${result.inboundCount} inbound(s) détecté(s).`;
-    redirectXuiPage(req, res, 'success', message, 'default');
+    redirectXuiPage(req, res, 'success', message, panelId);
   } catch (error) {
-    redirectXuiPage(req, res, 'error', error.message, 'default');
+    if (isNewPanel) {
+      res.redirect('/admin/xui?new=1&error=' + encodeURIComponent(error.message));
+    } else {
+      redirectXuiPage(req, res, 'error', error.message, selectedPanelId || req.body.panelId);
+    }
   }
 });
 

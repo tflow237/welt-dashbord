@@ -106,3 +106,34 @@ test('web-saved default settings override only the matching environment panel an
   assert.equal(apiConfigs[3].token, 'rotated-web-token');
   assert.equal(apiConfigs[4].token, 'secondary-token');
 });
+
+test('web-saved secondary panel is added without replacing the existing default panel', () => {
+  const config = {
+    XUI_PANELS_JSON: JSON.stringify([{
+      id: 'default',
+      name: 'Main',
+      url: 'https://main.example.test/base',
+      allowedHosts: ['main.example.test'],
+      token: 'main-token'
+    }])
+  };
+  const saved = [{
+    id: 'panel2',
+    name: 'Gabon',
+    url: 'https://gabon.example.test/base',
+    allowedHosts: ['gabon.example.test'],
+    token: 'gabon-token'
+  }];
+  const registry = createXuiPanels(config, (apiConfig) => ({
+    isConfigured: true,
+    getConfigurationError: () => null,
+    url: apiConfig.baseUrl
+  }), () => saved);
+
+  assert.deepEqual(registry.listPanels().map(({ id, name }) => ({ id, name })), [
+    { id: 'default', name: 'Main' },
+    { id: 'panel2', name: 'Gabon' }
+  ]);
+  assert.equal(registry.getPanelConfig('default').token, 'main-token');
+  assert.equal(registry.getPanelConfig('panel2').token, 'gabon-token');
+});

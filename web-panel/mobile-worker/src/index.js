@@ -1,6 +1,7 @@
 const MAX_BODY_BYTES = 16 * 1024;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 const PROFILE_PATH = '/api/mobile/profile';
+const FREE_DATA_PATH = '/api/mobile/free-data';
 const LIVE_PATH = '/api/mobile/live';
 
 function isEncryptedRequestEnvelope(value) {
@@ -72,7 +73,7 @@ function bridge(source, destination) {
   copyClose(source, destination);
 }
 
-async function proxyHttp(request, env, origin) {
+async function proxyHttp(request, env, origin, upstreamPath) {
   const contentLength = Number(request.headers.get('Content-Length') || 0);
   if (contentLength > MAX_BODY_BYTES) return jsonResponse({ error: 'Request too large.' }, 413);
   if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) {
@@ -91,7 +92,7 @@ async function proxyHttp(request, env, origin) {
     return jsonResponse({ error: 'Expected an encrypted request envelope.' }, 400);
   }
 
-  const upstream = await fetch(new URL(PROFILE_PATH, origin), {
+  const upstream = await fetch(new URL(upstreamPath, origin), {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${env.WORKER_SHARED_SECRET}`,
@@ -149,16 +150,21 @@ export default {
         }
       });
     }
-    if (url.pathname !== '/v1/profile' && url.pathname !== '/v1/live') {
+    if (!['/v1/profile', '/v1/free-data', '/v1/live'].includes(url.pathname)) {
       return jsonResponse({ error: 'Not found.' }, 404);
     }
 
     const origin = getApiOrigin(env);
     if (!origin) return jsonResponse({ error: 'Gateway is not configured.' }, 503);
 
-    if (url.pathname === '/v1/profile') {
+    if (url.pathname === '/v1/profile' || url.pathname === '/v1/free-data') {
       if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405);
-      return proxyHttp(request, env, origin);
+      return proxyHttp(
+        request,
+        env,
+        origin,
+        url.pathname === '/v1/free-data' ? FREE_DATA_PATH : PROFILE_PATH
+      );
     }
     if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed.' }, 405);
     return proxyWebSocket(request, env, origin);

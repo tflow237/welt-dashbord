@@ -2,7 +2,13 @@ const { createXuiApi } = require('./xuiApi');
 
 const PANEL_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
-function readPanelConfigs(config, storedDefaultConfig = null) {
+function normalizeStoredPanels(storedPanels) {
+  if (!storedPanels) return [];
+  return Array.isArray(storedPanels) ? storedPanels : [storedPanels];
+}
+
+function readPanelConfigs(config, storedPanels = null) {
+  const savedPanels = normalizeStoredPanels(storedPanels);
   if (!String(config.XUI_PANELS_JSON || '').trim()) {
     const defaults = {
       id: 'default',
@@ -14,7 +20,13 @@ function readPanelConfigs(config, storedDefaultConfig = null) {
       password: config.XUI_API_PASSWORD,
       tlsServerName: config.XUI_API_TLS_SERVER_NAME
     };
-    return [storedDefaultConfig ? { ...defaults, ...storedDefaultConfig } : defaults];
+    const savedById = new Map(savedPanels.map((panel) => [panel.id, panel]));
+    const storedDefault = savedById.get('default');
+    const normalized = [storedDefault ? { ...defaults, ...storedDefault } : defaults];
+    for (const panel of savedPanels) {
+      if (panel.id !== 'default') normalized.push(panel);
+    }
+    return normalized;
   }
 
   let panels;
@@ -67,18 +79,18 @@ function readPanelConfigs(config, storedDefaultConfig = null) {
       tlsServerName: panel.tlsServerName || ''
     };
   });
-  if (storedDefaultConfig) {
-    const defaultIndex = normalized.findIndex((panel) => panel.id === 'default');
-    if (defaultIndex === -1) {
-      normalized.push({ id: 'default', name: '3x-ui (web)', ...storedDefaultConfig });
+  for (const storedPanel of savedPanels) {
+    const storedIndex = normalized.findIndex((panel) => panel.id === storedPanel.id);
+    if (storedIndex === -1) {
+      normalized.push(storedPanel);
     } else {
-      normalized[defaultIndex] = { ...normalized[defaultIndex], ...storedDefaultConfig };
+      normalized[storedIndex] = { ...normalized[storedIndex], ...storedPanel };
     }
   }
   return normalized;
 }
 
-function createXuiPanels(config, createApi = createXuiApi, getStoredDefaultConfig = () => null) {
+function createXuiPanels(config, createApi = createXuiApi, getStoredPanelConfigs = () => null) {
   let configError = null;
   let configs = [];
   let panels = new Map();
@@ -89,7 +101,7 @@ function createXuiPanels(config, createApi = createXuiApi, getStoredDefaultConfi
     configs = [];
     panels = new Map();
     try {
-      configs = readPanelConfigs(config, getStoredDefaultConfig());
+      configs = readPanelConfigs(config, getStoredPanelConfigs());
       panels = new Map(configs.map((panel) => [panel.id, {
         id: panel.id,
         name: panel.name,

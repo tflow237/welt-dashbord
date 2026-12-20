@@ -7,11 +7,91 @@ const mobileAccount = require('../lib/mobileAccount');
 const mobileCrypto = require('../lib/mobileCrypto');
 const mobileGatewayAuth = require('../lib/mobileGatewayAuth');
 const mobileIdentity = require('../lib/mobileIdentity');
+const mobileFreeDataStore = require('../lib/mobileFreeDataStore');
 const mobileProfileStore = require('../lib/mobileProfileStore');
 const mobileRequestCrypto = require('../lib/mobileRequestCrypto');
 const xuiAccounts = require('../lib/xuiAccounts');
 
 const router = express.Router();
+
+router.post('/free-data', express.json({ limit: '16kb' }), (req, res) => {
+  if (!config.MOBILE_WORKER_SECRET || !config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY
+    || !config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY) {
+    return res.status(503).json({ error: 'Le service mobile VPS n’est pas configuré.' });
+  }
+  if (!mobileGatewayAuth.isWorkerAuthorized(req.get('Authorization'))) {
+    return res.status(401).json({ error: 'Non autorisé.' });
+  }
+
+  let request;
+  try {
+    request = mobileRequestCrypto.decryptRequest(
+      req.body,
+      config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY,
+      'freedata'
+    );
+  } catch {
+    return res.status(400).json({ error: 'Requête FREE DATA chiffrée invalide.' });
+  }
+
+  let installationId;
+  let devicePublicKey;
+  try {
+    installationId = mobileIdentity.normalizeInstallationId(request.installationId);
+    if (!installationId) return res.status(400).json({ error: 'ID d’installation requis.' });
+    devicePublicKey = validateDevicePublicKey(request.devicePublicKey)
+      .export({ format: 'der', type: 'spki' }).toString('base64');
+  } catch (error) {
+    return res.status(error.status || 400).json({ error: error.message });
+  }
+
+  let settings;
+  try {
+    settings = mobileFreeDataStore.getSettings();
+  } catch (error) {
+    console.error('Échec de lecture des réglages FREE DATA :', error.message);
+    return res.status(503).json({ error: 'Le service FREE DATA est indisponible.' });
+  }
+  const installationIdHash = mobileIdentity.hashInstallationId(installationId);
+  const allowedHashes = new Set((settings.installationIds || [])
+    .map((id) => mobileIdentity.hashInstallationId(id)));
+  if (!allowedHashes.has(installationIdHash)) {
+    return res.status(403).json({ error: 'Cet appareil n’est pas autorisé pour FREE DATA.' });
+  }
+  if (!settings.profile || !Number.isFinite(settings.validUntil) || settings.validUntil <= Date.now()) {
+    return res.status(403).json({ error: 'Le profil FREE DATA est absent ou expiré.' });
+  }
+
+  const boundDevice = db.prepare(
+    'SELECT mobile_public_key FROM mobile_free_data_devices WHERE installation_id_hash = ?'
+  ).get(installationIdHash);
+  if (boundDevice && boundDevice.mobile_public_key !== devicePublicKey) {
+    return res.status(409).json({ error: 'La clé de cette installation a changé. Demande à l’administrateur de réautoriser l’appareil.' });
+  }
+  if (!boundDevice) {
+    db.prepare(`
+      INSERT INTO mobile_free_data_devices (installation_id_hash, mobile_public_key)
+      VALUES (?, ?)
+    `).run(installationIdHash, devicePublicKey);
+  } else {
+    db.prepare(`
+      UPDATE mobile_free_data_devices SET last_seen_at = datetime('now')
+      WHERE installation_id_hash = ?
+    `).run(installationIdHash);
+  }
+
+  try {
+    const envelope = mobileCrypto.encryptForDevice(
+      { profile: settings.profile, validUntil: settings.validUntil },
+      devicePublicKey,
+      config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY
+    );
+    return res.set('Cache-Control', 'no-store').json(envelope);
+  } catch (error) {
+    console.error('Échec du chiffrement FREE DATA :', error.message);
+    return res.status(503).json({ error: 'Impossible de chiffrer le profil FREE DATA.' });
+  }
+});
 
 function validateDevicePublicKey(value) {
   if (typeof value !== 'string' || value.length > 4096) {
@@ -92,6 +172,7 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
 
   let template;
   let profileEngine;
+  let profileSlot;
   let devicePublicKey;
   let password = '';
   let account;
@@ -99,7 +180,18 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
     if (!['ssh', 'xui'].includes(client.type)) {
       return res.status(409).json({ error: 'Le type de compte associé ne prend pas en charge les profils mobiles.' });
     }
-    profileEngine = client.type === 'xui' ? client.mobile_engine : 'ssh';
+    const accountEngine = client.type === 'xui' ? client.mobile_engine : 'ssh';
+    profileSlot = request.profileSlot == null
+      ? (accountEngine === 'v2ray' ? 'v2ray1' : accountEngine)
+      : mobileProfileStore.normalizeSlot(request.profileSlot);
+    if (!profileSlot) return res.status(400).json({ error: 'Emplacement de profil mobile invalide.' });
+    profileEngine = mobileProfileStore.engineForSlot(profileSlot);
+    if (client.type === 'ssh' && profileEngine !== 'ssh') {
+      return res.status(409).json({ error: `Le profil ${profileSlot.toUpperCase()} n’est pas compatible avec ce compte SSH.` });
+    }
+    if (client.type === 'xui' && profileEngine !== accountEngine) {
+      return res.status(409).json({ error: `Le profil ${profileSlot.toUpperCase()} n’est pas compatible avec le moteur du compte XUI.` });
+    }
     const allowedProfiles = xuiAccounts.getAllowedMobileProfiles({
       mobile_profiles_json: client.mobile_profiles_json,
       protocols: client.reseller_protocols
@@ -107,8 +199,8 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
     if (!allowedProfiles.includes(profileEngine)) {
       return res.status(403).json({ error: 'Ce profil mobile n’est pas autorisé pour le revendeur.' });
     }
-    template = mobileProfileStore.getTemplate(profileEngine);
-    if (!template) return res.status(503).json({ error: `Le profil mobile ${profileEngine} n’est pas configuré par l’administrateur.` });
+    template = mobileProfileStore.getTemplate(profileSlot);
+    if (!template) return res.status(503).json({ error: `Le profil mobile ${profileSlot.toUpperCase()} n’est pas configuré par l’administrateur.` });
     if (template.Engine !== profileEngine) {
       return res.status(503).json({ error: 'Le moteur du profil mobile configuré ne correspond pas au compte.' });
     }
@@ -159,7 +251,8 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
   };
   const payload = {
     profile,
-    account
+    account,
+    profileSlot
   };
 
   try {

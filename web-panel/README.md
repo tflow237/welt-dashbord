@@ -102,11 +102,13 @@ from the admin reseller form. Keep the ID `default` for the legacy panel so
 existing reseller and client records remain attached to it. The admin can
 choose the panel for inbound management and client imports.
 
-The admin **Tunnels 3x-ui** page also lets you configure the `default` panel
-from the browser. It validates the API connection before saving, encrypts the
+The admin **Tunnels 3x-ui** page also lets you configure multiple panels from
+the browser. It validates each API connection before saving, encrypts the
 credentials in the panel database, and reloads the XUI client immediately
-without a service restart. Web-saved settings override the `default` panel's
-environment values; other entries in `XUI_PANELS_JSON` remain unchanged.
+without a service restart. Web-saved settings override only the matching
+environment panel; adding a panel does not replace `default` or other saved
+panels. Panel IDs are stable once configured so reseller and inbound
+assignments remain attached to the correct panel.
 
 Example (keep this JSON on one line in `.env` and replace all sample secrets):
 
@@ -154,14 +156,22 @@ The admin's **Mobile profile** page configures the app profile/template only.
 It does not create VLESS client accounts or inbounds; resellers create accounts
 from their own **My VLESS accounts** page and choose an active VLESS inbound.
 
-The admin page **Mobile profile** stores separate SSH, Xray, and V2Ray profiles
-for linked mobile accounts. Select **SSH**, **Xray**, or **V2Ray**; for
-Xray/V2Ray paste a complete client JSON configuration with at least one outbound
-or a `vless://__ID__@...` link. TFLOW converts supported VLESS links (including
-WebSocket, TLS, and Reality settings) into Core JSON and replaces the user ID
-with the linked account's UUID before sending it to the app. SSH credentials are
-only added to SSH profiles. The Android app uses the bundled Xray Core runtime
-for both Xray and V2Ray-compatible JSON.
+The admin page **Mobile profile** stores five independent profiles: **SSH**,
+**XRAY**, and **V2RAY1–3**. The app can select the profile slot for a linked
+account; the selected slot must match the account engine and the reseller's
+allowed protocols. For Xray/V2Ray, paste a complete client JSON configuration
+with at least one outbound or a `vless://__ID__@...` link. TFLOW converts
+supported VLESS links (including WebSocket, TLS, and Reality settings) into
+Core JSON and replaces the user ID with the linked account's UUID before
+sending it to the app. SSH credentials are only added to SSH profiles. The
+Android app uses the bundled Xray Core runtime for both Xray and
+V2Ray-compatible JSON.
+
+The same admin page configures a separate **FREE DATA** profile, its validity
+duration, and the installation IDs allowed to retrieve it. Copy an app's
+installation ID from the app's profile screen. Only listed IDs can fetch the
+profile through the dedicated encrypted Worker/VPS endpoint. To reauthorize an
+installation after its key changes, remove its ID and save, then add it again.
 
 The Cloudflare Worker is an HTTPS gateway, not the VPN server. It forwards the
 encrypted profile envelope between the app and the VPS without reading the
@@ -170,8 +180,8 @@ upstream to the HTTPS origin of this panel and use the same random shared
 secret on the Worker and the VPS. Set the VPS mobile storage key, signing
 private-key file, and RSA request-decryption private-key file, then restart
 `novaxpanel`. Build SecondVPN with the Worker URL, signing **public** key, and
-request-encryption **public** key. The app encrypts profile requests and live
-authentication to the VPS; the Cloudflare Worker forwards the ciphertext
+request-encryption **public** key. The app encrypts profile, FREE DATA, and
+live-authentication requests to the VPS; the Cloudflare Worker forwards the ciphertext
 without access to those values. Successful profile and live-quota responses
 remain encrypted for the app installation and signed by the VPS. For SSH, link
 the app installation ID to the SSH client. For Xray/V2Ray, link it to a

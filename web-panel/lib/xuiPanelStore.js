@@ -3,6 +3,7 @@ const db = require('../db/database');
 const config = require('../config');
 
 const SETTING_KEY = 'xui_panel_default_config_v1';
+const PANEL_SETTING_PREFIX = 'xui_panel_config_v1:';
 const STORAGE_AAD = Buffer.from('TFLOW-XUI-PANEL-CONFIG-V1', 'utf8');
 
 function getEncryptionKey() {
@@ -47,17 +48,52 @@ function getDefaultPanelConfig() {
   return row ? decrypt(row.value) : null;
 }
 
-function saveDefaultPanelConfig(settings) {
+function getStoredPanelConfigs() {
+  const rows = db.prepare(`
+    SELECT key, value FROM panel_settings
+    WHERE key = ? OR key LIKE ?
+  `).all(SETTING_KEY, `${PANEL_SETTING_PREFIX}%`);
+  const settings = new Map();
+  for (const row of rows) {
+    const panel = decrypt(row.value);
+    if (!panel || typeof panel.id !== 'string' || !panel.id) {
+      throw new Error('Une configuration XUI enregistrée ne contient pas d’identifiant de panel.');
+    }
+    settings.set(panel.id, panel);
+  }
+  return [...settings.values()];
+}
+
+function savePanelConfig(settings) {
+  if (!settings || typeof settings.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(settings.id)) {
+    throw new Error('Identifiant de panel XUI invalide.');
+  }
   const value = encrypt(settings);
+  const key = settings.id === 'default'
+    ? SETTING_KEY
+    : `${PANEL_SETTING_PREFIX}${settings.id}`;
   db.prepare(`
     INSERT INTO panel_settings (key, value, updated_at)
     VALUES (?, ?, datetime('now'))
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')
-  `).run(SETTING_KEY, value);
+  `).run(key, value);
+}
+
+function deletePanelConfig(panelId) {
+  if (!panelId || panelId === 'default') throw new Error('Le panel default ne peut pas être supprimé.');
+  db.prepare('DELETE FROM panel_settings WHERE key = ?')
+    .run(`${PANEL_SETTING_PREFIX}${panelId}`);
+}
+
+function saveDefaultPanelConfig(settings) {
+  savePanelConfig({ ...settings, id: 'default' });
 }
 
 module.exports = {
   getDefaultPanelConfig,
+  getStoredPanelConfigs,
+  savePanelConfig,
+  deletePanelConfig,
   saveDefaultPanelConfig,
   encrypt,
   decrypt

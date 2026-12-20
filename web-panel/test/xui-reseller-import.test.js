@@ -29,6 +29,9 @@ const db = {
     if (query.startsWith('SELECT value FROM panel_settings')) {
       return { get: () => null };
     }
+    if (query.includes('SELECT key, value FROM panel_settings')) {
+      return { all: () => [] };
+    }
     if (query.includes('SELECT email, reseller_id FROM xui_clients')) {
       return { all: () => clientRows.filter((row) => !row.deleted).map(({ email, reseller_id }) => ({ email, reseller_id })) };
     }

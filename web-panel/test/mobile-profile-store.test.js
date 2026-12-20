@@ -88,6 +88,50 @@ test('mobile profiles are stored per engine and legacy profiles remain available
   }
 });
 
+test('V2Ray profile slots are stored independently and do not fall back to the same template', () => {
+  const dbPath = require.resolve('../db/database');
+  const originalDatabase = require.cache[dbPath];
+  const config = require('../config');
+  const originalStorageKey = config.MOBILE_PROFILE_STORAGE_KEY;
+  const settings = new Map();
+  require.cache[dbPath] = {
+    id: dbPath,
+    filename: dbPath,
+    loaded: true,
+    exports: {
+      prepare: () => ({
+        get: (key) => settings.has(key) ? { value: settings.get(key) } : null,
+        run: (key, value) => settings.set(key, value)
+      })
+    }
+  };
+  config.MOBILE_PROFILE_STORAGE_KEY = storageKey;
+  try {
+    const makeV2ray = (host) => mobileProfileStore.createTemplateFromForm({
+      Engine: 'v2ray',
+      CoreConfig: JSON.stringify({
+        outbounds: [{
+          protocol: 'vless',
+          settings: { vnext: [{ address: host, port: 443, users: [{ id: 'template-id' }] }] }
+        }]
+      })
+    });
+    const first = makeV2ray('one.example.test');
+    const second = makeV2ray('two.example.test');
+    mobileProfileStore.saveTemplate(first, 'v2ray1');
+    mobileProfileStore.saveTemplate(second, 'v2ray2');
+
+    assert.deepEqual(mobileProfileStore.getTemplate('v2ray1'), first);
+    assert.deepEqual(mobileProfileStore.getTemplate('v2ray2'), second);
+    assert.equal(mobileProfileStore.getTemplate('v2ray3'), null);
+    assert.equal(settings.has('mobile_profile_v2ray2_v1'), true);
+  } finally {
+    config.MOBILE_PROFILE_STORAGE_KEY = originalStorageKey;
+    delete require.cache[dbPath];
+    if (originalDatabase) require.cache[dbPath] = originalDatabase;
+  }
+});
+
 test('mobile profile form builds the complete app template without shared credentials', () => {
   const template = mobileProfileStore.createTemplateFromForm({
     ServerSSH: 'ssh.example.test:443',

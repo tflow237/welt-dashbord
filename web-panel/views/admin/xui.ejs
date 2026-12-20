@@ -8,6 +8,7 @@
         <h1 class="page-title"><%= t('xui.admin.title') %></h1>
         <p class="page-sub"><%= t('xui.admin.subtitle') %></p>
       </div>
+      <a class="btn small" href="/admin/xui?new=1">Ajouter un panel</a>
     </div>
 
     <% if (error) { %><div class="alert error"><%= error %></div><% } %>
@@ -23,46 +24,76 @@
       </div>
     <% } %>
 
+    <% if (panelOptions.length) { %>
+      <form method="GET" action="/admin/xui" class="panel" style="display:flex;align-items:end;gap:12px;">
+        <div style="flex:1;">
+          <label>Panel 3x-ui</label>
+          <select name="panelId">
+            <% panelOptions.forEach((panel) => { %>
+              <option value="<%= panel.id %>" <%= panel.id === panelId ? 'selected' : '' %>><%= panel.name %> (<%= panel.id %>)<%= panel.configured ? '' : ' — non configuré' %></option>
+            <% }) %>
+          </select>
+        </div>
+        <button class="btn small" type="submit">Afficher</button>
+      </form>
+    <% } %>
+
     <div class="panel">
-      <div class="panel-head"><h2>Connexion au panel 3x-ui (panel default)</h2></div>
-      <p class="muted">Saisis les identifiants directement ici. TFLOW teste la connexion, chiffre les secrets enregistrés et actualise les inbounds et le trafic sans redémarrage.</p>
-      <form method="POST" action="/admin/xui/settings">
+      <div class="panel-head"><h2>Configuration 3x-ui — <%= panelSettings.name || panelId %></h2></div>
+      <p class="muted">Chaque panel est enregistré séparément; ajouter ou modifier un panel ne remplace pas les autres. Les secrets sont chiffrés en base et la connexion est testée avant l’enregistrement.</p>
+      <form method="POST" action="<%= isNewPanel ? '/admin/xui/settings?new=1' : '/admin/xui/settings?panelId=' + encodeURIComponent(panelId) %>">
         <div class="grid-2">
           <div>
+            <label>Identifiant du panel</label>
+            <input type="text" name="panelId" value="<%= panelSettings.id %>" required maxlength="32"
+                   pattern="[a-z0-9][a-z0-9_-]{0,31}" placeholder="panel2" autocomplete="off"
+                   <%= panelSettings.configured && !isNewPanel ? 'readonly' : '' %>>
+            <div class="server-stat-hint"><%= isNewPanel
+              ? 'Choisis un nouvel identifiant stable (minuscules, chiffres, tirets ou underscores).'
+              : panelSettings.configured
+                ? 'Identifiant fixe pour préserver les comptes et les inbounds associés à ce panel.'
+                : 'Identifiant stable (minuscules, chiffres, tirets ou underscores); garde le panel default pour le panel existant.' %></div>
+          </div>
+          <div>
+            <label>Nom affiché</label>
+            <input type="text" name="name" value="<%= panelSettings.name %>" required maxlength="80"
+                   placeholder="Panel Gabon">
+          </div>
+          <div>
             <label>URL de base XUI_API_URL</label>
-            <input type="url" name="url" value="<%= defaultPanelSettings.url %>" required maxlength="2048"
+            <input type="url" name="url" value="<%= panelSettings.url %>" required maxlength="2048"
                    placeholder="https://xui.example.com/base-path" autocomplete="url">
             <div class="server-stat-hint">Indique le chemin de base du panel, sans /panel/api. HTTP est accepté uniquement en local.</div>
           </div>
           <div>
             <label>Hôtes autorisés XUI_API_ALLOWED_HOSTS</label>
-            <input type="text" name="allowedHosts" value="<%= defaultPanelSettings.allowedHosts %>" maxlength="1024"
+            <input type="text" name="allowedHosts" value="<%= panelSettings.allowedHosts %>" maxlength="1024"
                    placeholder="xui.example.com, autre.example.com" autocomplete="off">
             <div class="server-stat-hint">Pour une URL distante, entre le nom d’hôte exact, sans protocole ni port.</div>
           </div>
           <div>
             <label>Jeton API XUI_API_TOKEN</label>
             <input type="password" name="token" maxlength="4096" autocomplete="new-password"
-                   placeholder="<%= defaultPanelSettings.hasToken ? 'Déjà enregistré — vide = inchangé' : 'Optionnel si utilisateur et mot de passe renseignés' %>">
-            <% if (defaultPanelSettings.hasToken) { %>
+                   placeholder="<%= panelSettings.hasToken ? 'Déjà enregistré — vide = inchangé' : 'Optionnel si utilisateur et mot de passe renseignés' %>">
+            <% if (panelSettings.hasToken) { %>
               <label class="checkbox-pill"><input type="checkbox" name="clearToken" value="true"> Effacer le jeton enregistré</label>
             <% } %>
           </div>
           <div>
             <label>Nom d’utilisateur XUI_API_USERNAME</label>
-            <input type="text" name="username" value="<%= defaultPanelSettings.username %>" maxlength="256" autocomplete="username">
+            <input type="text" name="username" value="<%= panelSettings.username %>" maxlength="256" autocomplete="username">
           </div>
           <div>
             <label>Mot de passe XUI_API_PASSWORD</label>
             <input type="password" name="password" maxlength="4096" autocomplete="new-password"
-                   placeholder="<%= defaultPanelSettings.hasPassword ? 'Déjà enregistré — vide = inchangé' : 'Optionnel si jeton API renseigné' %>">
-            <% if (defaultPanelSettings.hasPassword) { %>
+                   placeholder="<%= panelSettings.hasPassword ? 'Déjà enregistré — vide = inchangé' : 'Optionnel si jeton API renseigné' %>">
+            <% if (panelSettings.hasPassword) { %>
               <label class="checkbox-pill"><input type="checkbox" name="clearPassword" value="true"> Effacer le mot de passe enregistré</label>
             <% } %>
           </div>
           <div>
             <label>Nom TLS XUI_API_TLS_SERVER_NAME</label>
-            <input type="text" name="tlsServerName" value="<%= defaultPanelSettings.tlsServerName %>" maxlength="253"
+            <input type="text" name="tlsServerName" value="<%= panelSettings.tlsServerName %>" maxlength="253"
                    placeholder="panel.example.com" autocomplete="off">
             <div class="server-stat-hint">Optionnel; configure le SNI et la vérification TLS pour l’URL HTTPS locale.</div>
           </div>
@@ -70,20 +101,6 @@
         <button class="btn" type="submit">Tester, enregistrer et synchroniser</button>
       </form>
     </div>
-
-    <% if (panelOptions.length) { %>
-      <form method="GET" action="/admin/xui" class="panel" style="display:flex;align-items:end;gap:12px;">
-        <div style="flex:1;">
-          <label>Panel 3x-ui</label>
-          <select name="panelId">
-            <% panelOptions.forEach((panel) => { %>
-              <option value="<%= panel.id %>" <%= panel.id === panelId ? 'selected' : '' %>><%= panel.name %> (<%= panel.id %>)</option>
-            <% }) %>
-          </select>
-        </div>
-        <button class="btn small" type="submit">Afficher</button>
-      </form>
-    <% } %>
 
     <div class="stat-grid">
       <div class="stat-card">

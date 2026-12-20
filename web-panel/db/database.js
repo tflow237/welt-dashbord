@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS clients (
   deleted_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS mobile_free_data_devices (
+  installation_id_hash TEXT PRIMARY KEY,
+  mobile_public_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_clients_reseller ON clients(reseller_id);
 `);
 

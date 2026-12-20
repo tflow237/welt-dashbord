@@ -39,6 +39,14 @@ test('mobile request envelope decrypts only for its intended endpoint', () => {
   assert.throws(() => decryptRequest(envelope, privateKey, 'live'));
 });
 
+test('FREE DATA request uses a separate encryption context from account profile sync', () => {
+  const payload = { installationId: 'F'.repeat(43), devicePublicKey: 'device-key' };
+  const envelope = encryptRequest(payload, 'freedata');
+
+  assert.deepEqual(decryptRequest(envelope, privateKey, 'freedata'), payload);
+  assert.throws(() => decryptRequest(envelope, privateKey, 'profile'));
+});
+
 test('mobile request envelope rejects invalid versions, keys, and tampering', () => {
   const envelope = encryptRequest({ installationId: 'A'.repeat(43) }, 'live');
   assert.throws(() => decryptRequest({ ...envelope, version: 2 }, privateKey, 'live'));

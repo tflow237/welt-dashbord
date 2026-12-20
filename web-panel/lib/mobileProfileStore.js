@@ -5,7 +5,16 @@ const LEGACY_SETTING_KEY = 'mobile_profile_v1';
 const SETTING_KEYS = {
   ssh: 'mobile_profile_ssh_v1',
   xray: 'mobile_profile_xray_v1',
-  v2ray: 'mobile_profile_v2ray_v1'
+  v2ray1: 'mobile_profile_v2ray_v1',
+  v2ray2: 'mobile_profile_v2ray2_v1',
+  v2ray3: 'mobile_profile_v2ray3_v1'
+};
+const SLOT_ENGINES = {
+  ssh: 'ssh',
+  xray: 'xray',
+  v2ray1: 'v2ray',
+  v2ray2: 'v2ray',
+  v2ray3: 'v2ray'
 };
 const STORAGE_AAD = Buffer.from('TFLOW-MOBILE-PROFILE-V1', 'utf8');
 const DEFAULT_TEMPLATE = {
@@ -254,6 +263,17 @@ function defaultTemplate(engine = DEFAULT_TEMPLATE.Engine) {
   return { ...DEFAULT_TEMPLATE, Engine: engine };
 }
 
+function normalizeSlot(value) {
+  const slot = String(value || '').toLowerCase();
+  if (slot === 'v2ray') return 'v2ray1';
+  return Object.prototype.hasOwnProperty.call(SLOT_ENGINES, slot) ? slot : null;
+}
+
+function engineForSlot(value) {
+  const slot = normalizeSlot(value);
+  return slot ? SLOT_ENGINES[slot] : null;
+}
+
 function createTemplateFromForm(form) {
   const fields = form && typeof form === 'object' ? form : {};
   const text = (name) => typeof fields[name] === 'string' ? fields[name] : '';
@@ -316,16 +336,18 @@ function decryptTemplate(encryptedValue, encodedKey) {
   return validateTemplate(JSON.parse(plaintext.toString('utf8')));
 }
 
-function getTemplate(engine) {
+function getTemplate(slotValue) {
   const db = require('../db/database');
-  if (engine && !SETTING_KEYS[engine]) throw new Error('Moteur de profil mobile invalide.');
-  if (engine) {
-    const row = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(SETTING_KEYS[engine]);
+  const slot = slotValue == null ? null : normalizeSlot(slotValue);
+  if (slotValue != null && !slot) throw new Error('Emplacement de profil mobile invalide.');
+  if (slot) {
+    const row = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(SETTING_KEYS[slot]);
     if (row) return decryptTemplate(row.value, config.MOBILE_PROFILE_STORAGE_KEY);
+    if (slot === 'v2ray2' || slot === 'v2ray3') return null;
     const legacy = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(LEGACY_SETTING_KEY);
     if (!legacy) return null;
     const template = decryptTemplate(legacy.value, config.MOBILE_PROFILE_STORAGE_KEY);
-    return template.Engine === engine ? template : null;
+    return template.Engine === SLOT_ENGINES[slot] ? template : null;
   }
 
   const legacy = db.prepare('SELECT value FROM panel_settings WHERE key = ?').get(LEGACY_SETTING_KEY);
@@ -337,10 +359,15 @@ function getTemplate(engine) {
   return null;
 }
 
-function saveTemplate(template) {
+function saveTemplate(template, slotValue = template && template.Engine) {
   const db = require('../db/database');
   const normalized = validateTemplate(template);
-  const settingKey = SETTING_KEYS[normalized.Engine];
+  const slot = normalizeSlot(slotValue);
+  if (!slot) throw new Error('Emplacement de profil mobile invalide.');
+  if (normalized.Engine !== SLOT_ENGINES[slot]) {
+    throw new Error(`Le profil ${slot.toUpperCase()} doit utiliser le moteur ${SLOT_ENGINES[slot]}.`);
+  }
+  const settingKey = SETTING_KEYS[slot];
   const encrypted = encryptTemplate(normalized, config.MOBILE_PROFILE_STORAGE_KEY);
   db.prepare(`
     INSERT INTO panel_settings (key, value, updated_at)
@@ -349,14 +376,15 @@ function saveTemplate(template) {
   `).run(settingKey, encrypted);
 }
 
-function isConfigured(engine) {
+function isConfigured(slotValue) {
   const db = require('../db/database');
-  if (engine && !SETTING_KEYS[engine]) throw new Error('Moteur de profil mobile invalide.');
-  if (engine) {
-    return !!getTemplate(engine);
+  const slot = slotValue == null ? null : normalizeSlot(slotValue);
+  if (slotValue != null && !slot) throw new Error('Emplacement de profil mobile invalide.');
+  if (slot) {
+    return !!getTemplate(slot);
   }
   return !!db.prepare(
-    `SELECT 1 FROM panel_settings WHERE key IN (?, ?, ?, ?) LIMIT 1`
+    `SELECT 1 FROM panel_settings WHERE key IN (?, ?, ?, ?, ?, ?) LIMIT 1`
   ).get(LEGACY_SETTING_KEY, ...Object.values(SETTING_KEYS));
 }
 
@@ -378,6 +406,8 @@ module.exports = {
   isConfigured,
   isStorageKeyConfigured,
   defaultTemplate,
+  normalizeSlot,
+  engineForSlot,
   createTemplateFromForm,
   bindXuiClientUuid,
   parseCoreConfigTemplate,

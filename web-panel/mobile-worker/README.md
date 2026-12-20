@@ -1,7 +1,7 @@
 # TFLOW mobile gateway
 
 This Worker is an opaque gateway between the Android app and the TFLOW panel.
-The app encrypts profile and live-authentication requests to an RSA public key
+The app encrypts profile, FREE DATA, and live-authentication requests to an RSA public key
 embedded in the app; only the VPS holds the matching private key. The profile
 response is separately encrypted by the VPS for the app installation and
 signed by the VPS. The Worker only validates the outer envelope shape and
@@ -20,9 +20,10 @@ Xray runtime itself requires building and installing a new Android APK.
 The VPS must expose these HTTPS endpoints before this Worker can serve clients:
 
 - `POST /api/mobile/profile`
+- `POST /api/mobile/free-data`
 - `GET /api/mobile/live` (WebSocket upgrade)
 
-Both endpoints must authenticate the Worker with the `Authorization: Bearer`
+All endpoints must authenticate the Worker with the `Authorization: Bearer`
 secret. Do not expose the shared secret to the Android app or commit it to Git.
 
 ## Local test and deployment
@@ -97,8 +98,9 @@ $env:TFLOW_MOBILE_REQUEST_ENCRYPTION_PUBLIC_KEY = '<base64-encoded-request-publi
 .\gradlew.bat :app:assembleDebug
 ```
 
-Requests to `/v1/profile` and `/v1/live` must use the encrypted request
-envelope. Plaintext profile requests are rejected by the Worker. Rebuild and
+Requests to `/v1/profile`, `/v1/free-data`, and `/v1/live` must use the
+encrypted request envelope. Plaintext profile requests are rejected by the
+Worker. Rebuild and
 distribute the app with the request public key before enforcing this Worker/VPS
 update for existing users. Rotating the request key also requires rebuilding
 the app with its replacement public key.
@@ -112,8 +114,9 @@ See the web-panel README for the full port coexistence procedure.
 
 Restart the VPS panel after setting its mobile environment variables, including
 the request-decryption key file.
-In **Admin → Mobile profile**, select SSH, Xray, or V2Ray and save the matching
-profile. For Xray/V2Ray, paste a complete client JSON configuration or a
+In **Admin → Mobile profile**, configure SSH, XRAY, and V2RAY1–3 independently.
+The app can select the slot that matches its linked account's engine. For
+Xray/V2Ray, paste a complete client JSON configuration or a
 `vless://` template containing at least one VLESS user; the configured VLESS
 IDs are replaced on the VPS with the UUID of the TFLOW-managed 3x-ui client
 linked to that app installation. The Android app also accepts `vless://` links
@@ -121,6 +124,10 @@ directly in its manual Xray/V2Ray configuration editor. Reality `pbk` values are
 part of each VLESS link/configuration; the Worker does not need them.
 The app receives that XUI client's status and quota. For SSH profiles, link the
 installation ID to an SSH client instead. No SSH server or credentials are
-needed for Xray/V2Ray profiles. Legacy profiles default to SSH. Do not use
+needed for Xray/V2Ray profiles. FREE DATA uses its own profile, validity
+duration, and allowlist of app installation IDs on that admin page; its
+encrypted `/v1/free-data` request is relayed to `/api/mobile/free-data`. Removing
+an ID from the allowlist clears its device-key binding so it can be re-added to
+authorize a rotated app key. Legacy profiles default to SSH. Do not use
 `127.0.0.1` as `ServerSSH` unless the SSH service is intentionally running on
 the phone itself.
