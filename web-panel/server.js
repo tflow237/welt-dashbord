@@ -69,9 +69,11 @@ app.use((req, res, next) => {
   const source = req.get('Origin') || req.get('Referer');
   if (!source) return next();
   try {
-    const expected = new URL(`${req.protocol}://${req.get('host')}`);
     const supplied = new URL(source);
-    if (supplied.origin === expected.origin) return next();
+    const requestHost = req.get('host');
+    if (!requestHost) return res.status(403).send('Forbidden: missing request host.');
+    const expected = new URL(`http://${requestHost}`);
+    if (supplied.host.toLowerCase() === expected.host.toLowerCase()) return next();
   } catch {}
   return res.status(403).send('Forbidden: cross-origin request.');
 });
