@@ -224,10 +224,7 @@ function hasVlessUser(coreConfig) {
 }
 
 function bindXuiClientUuid(coreConfigText, clientUuid) {
-  if (typeof clientUuid !== 'string'
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientUuid)) {
-    throw new Error('3x-ui n’a pas fourni un UUID client valide.');
-  }
+  validateXuiClientUuid(clientUuid);
   const coreConfig = parseCoreConfigTemplate(coreConfigText);
   let bound = 0;
   for (const outbound of coreConfig.outbounds) {
@@ -253,7 +250,33 @@ function bindXuiClientUuid(coreConfigText, clientUuid) {
   return boundConfig;
 }
 
-function getBoundXuiCoreConfig(slotValue, clientUuid) {
+function validateXuiClientUuid(clientUuid) {
+  if (typeof clientUuid !== 'string'
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientUuid)) {
+    throw new Error('3x-ui n’a pas fourni un UUID client valide.');
+  }
+}
+
+function bindXuiClientUuidInVlessUri(vlessUri, clientUuid) {
+  validateXuiClientUuid(clientUuid);
+  let parsed;
+  try {
+    parsed = new URL(vlessUri);
+  } catch {
+    throw new Error('URL VLESS invalide.');
+  }
+  if (parsed.protocol !== 'vless:' || !parsed.hostname || !parsed.username) {
+    throw new Error('URL VLESS invalide : identifiant client manquant.');
+  }
+  const authorityStart = vlessUri.indexOf('//') + 2;
+  const userInfoEnd = vlessUri.indexOf('@', authorityStart);
+  if (authorityStart < 2 || userInfoEnd <= authorityStart) {
+    throw new Error('URL VLESS invalide : identifiant client manquant.');
+  }
+  return `${vlessUri.slice(0, authorityStart)}${clientUuid}${vlessUri.slice(userInfoEnd)}`;
+}
+
+function getBoundXuiProfileConfig(slotValue, clientUuid) {
   const slot = normalizeSlot(slotValue);
   if (!slot || slot === 'ssh') throw new Error('Emplacement de profil mobile XRAY ou V2RAY requis.');
   const template = getTemplate(slot);
@@ -261,6 +284,9 @@ function getBoundXuiCoreConfig(slotValue, clientUuid) {
   const engine = engineForSlot(slot);
   if (template.Engine !== engine) {
     throw new Error(`Le profil ${slot.toUpperCase()} configuré ne correspond pas au moteur ${engine}.`);
+  }
+  if (/^vless:\/\//i.test(template.CoreConfig.trim())) {
+    return bindXuiClientUuidInVlessUri(template.CoreConfig.trim(), clientUuid);
   }
   return bindXuiClientUuid(template.CoreConfig, clientUuid);
 }
@@ -441,7 +467,8 @@ module.exports = {
   engineForSlot,
   createTemplateFromForm,
   bindXuiClientUuid,
-  getBoundXuiCoreConfig,
+  bindXuiClientUuidInVlessUri,
+  getBoundXuiProfileConfig,
   parseCoreConfigTemplate,
   vlessLinkToCoreConfig
 };

@@ -170,12 +170,19 @@ test('numbered Xray and V2Ray profiles use independent slots for each XUI panel'
     assert.equal(settings.has('mobile_profile_xray2_v1'), true);
     assert.equal(settings.has('mobile_profile_v2ray2_v1'), true);
     const accountUuid = '72e392eb-c454-4b14-bb53-bdba943d94f7';
-    const xrayConfig = JSON.parse(mobileProfileStore.getBoundXuiCoreConfig('xray2', accountUuid));
-    const v2rayConfig = JSON.parse(mobileProfileStore.getBoundXuiCoreConfig('v2ray2', accountUuid));
+    const xrayConfig = JSON.parse(mobileProfileStore.getBoundXuiProfileConfig('xray2', accountUuid));
+    const v2rayConfig = JSON.parse(mobileProfileStore.getBoundXuiProfileConfig('v2ray2', accountUuid));
     assert.equal(xrayConfig.outbounds[0].settings.vnext[0].address, 'xray-two.example.test');
     assert.equal(xrayConfig.outbounds[0].settings.vnext[0].users[0].id, accountUuid);
     assert.equal(v2rayConfig.outbounds[0].settings.vnext[0].address, 'v2ray-two.example.test');
     assert.equal(v2rayConfig.outbounds[0].settings.vnext[0].users[0].id, accountUuid);
+    const uri = 'vless://__ID__@firebaseremoteconfig.googleapis.com:443?path=%2Ftflow&security=tls&encryption=none&insecure=1&host=satishaistudio.cloud.run&type=ws&allowInsecure=1&sni=ws.batch.com#play-cs3pow46';
+    const uriTemplate = mobileProfileStore.createTemplateFromForm({ Engine: 'v2ray', CoreConfig: uri });
+    mobileProfileStore.saveTemplate(uriTemplate, 'v2ray2');
+    assert.equal(
+      mobileProfileStore.getBoundXuiProfileConfig('v2ray2', accountUuid),
+      uri.replace('__ID__', accountUuid)
+    );
   } finally {
     config.MOBILE_PROFILE_STORAGE_KEY = originalStorageKey;
     delete require.cache[dbPath];

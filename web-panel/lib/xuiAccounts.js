@@ -984,7 +984,7 @@ async function getClientMobileProfile(accountId, resellerId) {
   return {
     profileSlot,
     engine,
-    coreConfig: mobileProfileStore.getBoundXuiCoreConfig(profileSlot, clientUuid)
+    coreConfig: mobileProfileStore.getBoundXuiProfileConfig(profileSlot, clientUuid)
   };
 }
 
