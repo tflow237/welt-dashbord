@@ -257,6 +257,8 @@ router.get('/clients/:clientId/links', async (req, res) => {
     }
     res.set('Cache-Control', 'no-store');
     res.render('reseller/xui_links', {
+      role: 'reseller',
+      backUrl: '/reseller/xui',
       email: result.email,
       links,
       mobileProfile,
@@ -266,6 +268,8 @@ router.get('/clients/:clientId/links', async (req, res) => {
   } catch (error) {
     res.set('Cache-Control', 'no-store');
     res.status(502).render('reseller/xui_links', {
+      role: 'reseller',
+      backUrl: '/reseller/xui',
       email: '',
       links: [],
       mobileProfile: null,
