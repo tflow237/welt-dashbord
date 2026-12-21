@@ -57,10 +57,24 @@ app.use(session({
   cookie: {
     maxAge: 1000 * 60 * 60 * 12, // 12h
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: 'strict',
     secure: useSecureCookies
   }
 }));
+
+// Reject browser state changes whose Origin or Referer points outside this panel.
+// Requests without those headers (for example mobile/API clients) are handled by their own auth.
+app.use((req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  const source = req.get('Origin') || req.get('Referer');
+  if (!source) return next();
+  try {
+    const expected = new URL(`${req.protocol}://${req.get('host')}`);
+    const supplied = new URL(source);
+    if (supplied.origin === expected.origin) return next();
+  } catch {}
+  return res.status(403).send('Forbidden: cross-origin request.');
+});
 
 // Make role/username available to every EJS view without repeating it in every render() call.
 app.use((req, res, next) => {

@@ -131,6 +131,19 @@ router.post('/clients', requireXuiAccess, async (req, res) => {
   }
 });
 
+router.get('/clients/:clientId/vless-id', async (req, res) => {
+  const account = db.prepare(
+    'SELECT id, email, panel_id FROM xui_clients WHERE id = ? AND reseller_id = ? AND deleted = 0'
+  ).get(req.params.clientId, req.xuiReseller.id);
+  if (!account) return res.status(404).json({ error: 'Compte VLESS introuvable.' });
+  try {
+    const uuid = await xuiAccounts.getClientUuid(account.email, account.panel_id || 'default');
+    res.set('Cache-Control', 'no-store').json({ uuid });
+  } catch (error) {
+    res.status(error.status || 502).json({ error: error.message });
+  }
+});
+
 router.post('/clients/:clientId/usage-link', async (req, res) => {
   const reseller = req.xuiReseller;
   const account = db.prepare(

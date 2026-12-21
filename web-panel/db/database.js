@@ -300,16 +300,14 @@ WHERE mobile_id_hash IS NOT NULL AND deleted = 0;
 // Bootstrap a default admin account on first run only.
 const adminCount = db.prepare('SELECT COUNT(*) AS c FROM admins').get().c;
 if (adminCount === 0) {
-  const defaultUser = process.env.DEFAULT_ADMIN_USER || 'admin';
-  const defaultPass = process.env.DEFAULT_ADMIN_PASS || 'ChangeMe123!';
+  const defaultUser = String(process.env.DEFAULT_ADMIN_USER || '').trim();
+  const defaultPass = String(process.env.DEFAULT_ADMIN_PASS || '');
+  if (!defaultUser || !defaultPass) {
+    throw new Error('DEFAULT_ADMIN_USER and DEFAULT_ADMIN_PASS are required when bootstrapping the first admin.');
+  }
   const hash = bcrypt.hashSync(defaultPass, 10);
   db.prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)').run(defaultUser, hash);
-  console.log('======================================================');
-  console.log(' TFLOW - default admin account created:');
-  console.log('   username:', defaultUser);
-  console.log('   password:', defaultPass);
-  console.log(' CHANGE THIS PASSWORD IMMEDIATELY AFTER FIRST LOGIN.');
-  console.log('======================================================');
+  console.log('TFLOW: initial admin account created. Credentials are not printed to logs.');
 }
 
 module.exports = db;

@@ -1,4 +1,36 @@
 document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[data-copy-vless-id]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const originalLabel = button.dataset.copyLabel;
+      try {
+        const response = await fetch(`/reseller/xui/clients/${encodeURIComponent(button.dataset.clientId)}/vless-id`, {
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin'
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.uuid) throw new Error(payload.error || button.dataset.errorLabel);
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(payload.uuid);
+        } else {
+          const input = document.createElement('textarea');
+          input.value = payload.uuid;
+          input.setAttribute('readonly', '');
+          input.style.position = 'fixed';
+          input.style.opacity = '0';
+          document.body.appendChild(input);
+          input.select();
+          if (!document.execCommand('copy')) throw new Error(button.dataset.errorLabel);
+          input.remove();
+        }
+        button.textContent = button.dataset.copiedLabel;
+        window.setTimeout(() => { button.textContent = originalLabel; }, 1800);
+      } catch (error) {
+        button.textContent = error.message || button.dataset.errorLabel;
+        window.setTimeout(() => { button.textContent = originalLabel; }, 2400);
+      }
+    });
+  });
+
   document.querySelectorAll('[data-xui-client-create-form]').forEach((form) => {
     const inboundSelect = form.querySelector('[data-xui-client-inbound]');
     const mobileEngineSelect = form.querySelector('[data-xui-client-mobile-engine]');

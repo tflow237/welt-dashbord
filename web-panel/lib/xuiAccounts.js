@@ -1140,6 +1140,7 @@ module.exports = {
   setClientEnabled,
   deleteClient,
   getClientLinks,
+  getClientUuid,
   getClientMobileProfile,
   syncResellerStatus,
   runEnforcement,
