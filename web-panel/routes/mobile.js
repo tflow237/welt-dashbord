@@ -151,6 +151,11 @@ function getAvailableProfileSlots(clientType, accountEngine, inboundProfileSlots
   return availableSlots;
 }
 
+async function refreshMobileProfileUsage(client) {
+  if (client.type !== 'xui') return;
+  await xuiAccounts.refreshUsage({ panelId: client.panel_id || 'default' });
+}
+
 router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
   if (!config.MOBILE_WORKER_SECRET || !config.MOBILE_RESPONSE_SIGNING_PRIVATE_KEY
     || !config.MOBILE_REQUEST_DECRYPTION_PRIVATE_KEY) {
@@ -261,7 +266,7 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
       profileSlot
     );
     if (client.type === 'xui') {
-      await xuiAccounts.refreshUsage();
+      await refreshMobileProfileUsage(client);
       client = mobileAccount.findLinkedClient(installationId);
       if (!client) return res.status(404).json({ error: 'Compte mobile introuvable.' });
       if (client.type !== 'xui') {
@@ -335,4 +340,10 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
   }
 });
 
-module.exports = { router, validateDevicePublicKey, getDeviceKey, getAvailableProfileSlots };
+module.exports = {
+  router,
+  validateDevicePublicKey,
+  getDeviceKey,
+  getAvailableProfileSlots,
+  refreshMobileProfileUsage
+};

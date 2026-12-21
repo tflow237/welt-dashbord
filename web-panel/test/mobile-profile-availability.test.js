@@ -15,6 +15,9 @@ require.cache[dbPath] = {
 
 const mobileProfileStore = require('../lib/mobileProfileStore');
 const originalGetTemplate = mobileProfileStore.getTemplate;
+const xuiAccounts = require('../lib/xuiAccounts');
+const originalRefreshUsage = xuiAccounts.refreshUsage;
+const refreshUsageCalls = [];
 const templates = {
   ssh: { Engine: 'ssh' },
   xray: { Engine: 'xray' },
@@ -24,8 +27,9 @@ const templates = {
   xray2: { Engine: 'xray' }
 };
 mobileProfileStore.getTemplate = (slot) => templates[slot] || null;
+xuiAccounts.refreshUsage = async (options) => refreshUsageCalls.push(options);
 
-const { getAvailableProfileSlots } = require('../routes/mobile');
+const { getAvailableProfileSlots, refreshMobileProfileUsage } = require('../routes/mobile');
 
 test('mobile profile slots include only assigned, permitted engines and configured templates', () => {
   assert.deepEqual(
@@ -53,9 +57,22 @@ test('SSH accounts expose only an allowed SSH profile', () => {
   );
 });
 
+test('mobile profile sync refreshes usage only for the linked XUI panel', async () => {
+  await refreshMobileProfileUsage({ type: 'xui', panel_id: 'secondary' });
+  await refreshMobileProfileUsage({ type: 'xui' });
+  await refreshMobileProfileUsage({ type: 'ssh' });
+
+  assert.deepEqual(refreshUsageCalls, [
+    { panelId: 'secondary' },
+    { panelId: 'default' }
+  ]);
+});
+
 test.after(() => {
   mobileProfileStore.getTemplate = originalGetTemplate;
+  xuiAccounts.refreshUsage = originalRefreshUsage;
   delete require.cache[require.resolve('../routes/mobile')];
+  delete require.cache[require.resolve('../lib/xuiAccounts')];
   delete require.cache[dbPath];
   if (originalDb) require.cache[dbPath] = originalDb;
 });
