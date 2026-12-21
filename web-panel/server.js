@@ -73,7 +73,19 @@ app.use((req, res, next) => {
     const requestHost = req.get('host');
     if (!requestHost) return res.status(403).send('Forbidden: missing request host.');
     const expected = new URL(`http://${requestHost}`);
-    if (supplied.host.toLowerCase() === expected.host.toLowerCase()) return next();
+    if (supplied.hostname.toLowerCase() !== expected.hostname.toLowerCase()) {
+      return res.status(403).send('Forbidden: cross-origin request.');
+    }
+    if (supplied.protocol !== `${req.protocol}:`) {
+      return res.status(403).send('Forbidden: cross-origin request.');
+    }
+    if (config.PUBLIC_PORT) {
+      const suppliedPort = supplied.port || (supplied.protocol === 'https:' ? '443' : '80');
+      if (suppliedPort !== String(config.PUBLIC_PORT)) {
+        return res.status(403).send('Forbidden: cross-origin request.');
+      }
+    }
+    return next();
   } catch {}
   return res.status(403).send('Forbidden: cross-origin request.');
 });
