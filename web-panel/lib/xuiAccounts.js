@@ -13,6 +13,7 @@ const { createXuiApi } = require('./xuiApi');
 const { applyTrafficSample } = require('./xuiMetrics');
 const { parseQuotaGb, quotaGbToBytes, needsQuotaUnitRepair } = require('./xuiValues');
 const mobileIdentity = require('./mobileIdentity');
+const mobileProfileStore = require('./mobileProfileStore');
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const panels = createXuiPanels(config, createXuiApi, () => xuiPanelStore.getStoredPanelConfigs());
 const api = panels.getDefaultApi();
@@ -967,6 +968,26 @@ async function getClientLinks(accountId, resellerId) {
   return { email: account.email, links };
 }
 
+async function getClientMobileProfile(accountId, resellerId) {
+  const account = getAccount(accountId, resellerId);
+  const engine = String(account.mobile_engine || '').toLowerCase();
+  if (!['xray', 'v2ray'].includes(engine)) {
+    throw new Error('Aucun moteur Xray ou V2Ray n’est associé à ce compte.');
+  }
+  const panelId = account.panel_id || 'default';
+  const profileSlot = getPanelMobileProfileSlots(panelId)
+    .find((slot) => slot.startsWith(engine));
+  if (!profileSlot) {
+    throw new Error(`Aucun profil ${engine.toUpperCase()} associé au panel de ce compte.`);
+  }
+  const clientUuid = await getClientUuid(account.email, panelId);
+  return {
+    profileSlot,
+    engine,
+    coreConfig: mobileProfileStore.getBoundXuiCoreConfig(profileSlot, clientUuid)
+  };
+}
+
 async function getClientUuid(email, panelId = 'default') {
   assertConfigured(panelId);
   const panelApi = panels.getApi(panelId);
@@ -1119,6 +1140,7 @@ module.exports = {
   setClientEnabled,
   deleteClient,
   getClientLinks,
+  getClientMobileProfile,
   syncResellerStatus,
   runEnforcement,
   deleteAllForReseller,

@@ -10,6 +10,32 @@
       <a class="btn small subtle" href="<%= backUrl || '/reseller/xui' %>"><%= t('common.back') %></a>
     </div>
     <% if (error) { %><div class="alert error"><%= error %></div><% } %>
+    <% if (mobileProfileError) { %><div class="alert"><%= mobileProfileError %></div><% } %>
+    <% if (mobileProfile) { %>
+      <div class="panel">
+        <div class="panel-head">
+          <h2><%= t('xui.reseller.mobile_profile') %> — <%= mobileProfile.profileSlot.toUpperCase() %></h2>
+        </div>
+        <div class="grid-2" style="align-items:center;">
+          <div>
+            <label for="mobile-core-config"><%= t('xui.reseller.mobile_config') %></label>
+            <textarea id="mobile-core-config" rows="12" readonly spellcheck="false"><%= mobileProfile.coreConfig %></textarea>
+            <button type="button" class="btn small" data-copy-target="mobile-core-config"
+                    data-copied-label="<%= t('xui.reseller.mobile_config_copied') %>"
+                    data-copy-error-label="<%= t('clients.share.copy_error') %>">
+              <%= t('xui.reseller.mobile_config_copy') %>
+            </button>
+          </div>
+          <div style="text-align:center;">
+            <% if (mobileProfile.qrDataUrl) { %>
+              <img src="<%= mobileProfile.qrDataUrl %>" alt="QR code <%= mobileProfile.profileSlot.toUpperCase() %>" width="240" height="240">
+            <% } else { %>
+              <div class="alert"><%= t('xui.reseller.mobile_qr_too_large') %></div>
+            <% } %>
+          </div>
+        </div>
+      </div>
+    <% } %>
     <% if (!error && !links.length) { %><div class="empty-state"><%= t('xui.reseller.no_clients') %></div><% } %>
     <% links.forEach((item, index) => { %>
       <div class="panel">

@@ -68,23 +68,28 @@
       btn.addEventListener('click', () => {
         const source = document.getElementById(btn.dataset.copyTarget);
         if (!source) return;
-        const text = source.textContent.trim();
+        const text = (typeof source.value === 'string' ? source.value : source.textContent).trim();
         const done = () => {
           showCopyToast(btn.dataset.copiedLabel || 'Copié !');
           document.querySelectorAll('.action-menu.open').forEach((m) => m.classList.remove('open'));
         };
-        if (navigator.clipboard && window.isSecureContext) {
-          navigator.clipboard.writeText(text).then(done).catch(done);
-        } else {
+        const fallback = () => {
           const ta = document.createElement('textarea');
           ta.value = text;
           ta.style.position = 'fixed';
           ta.style.opacity = '0';
           document.body.appendChild(ta);
           ta.select();
-          try { document.execCommand('copy'); } catch { /* best effort */ }
+          let copied = false;
+          try { copied = document.execCommand('copy'); } catch { /* clipboard access may be denied */ }
           document.body.removeChild(ta);
-          done();
+          if (copied) done();
+          else showCopyToast(btn.dataset.copyErrorLabel || 'Could not copy. Copy the text manually.');
+        };
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text).then(done).catch(fallback);
+        } else {
+          fallback();
         }
       });
     });

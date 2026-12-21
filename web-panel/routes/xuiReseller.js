@@ -239,10 +239,28 @@ router.get('/clients/:clientId/links', async (req, res) => {
       url,
       qrDataUrl: await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 180 })
     })));
+    let mobileProfile = null;
+    let mobileProfileError = null;
+    try {
+      mobileProfile = await xuiAccounts.getClientMobileProfile(req.params.clientId, req.xuiReseller.id);
+      try {
+        mobileProfile.qrDataUrl = await QRCode.toDataURL(mobileProfile.coreConfig, {
+          errorCorrectionLevel: 'L',
+          margin: 1,
+          width: 240
+        });
+      } catch {
+        mobileProfile.qrDataUrl = null;
+      }
+    } catch (error) {
+      mobileProfileError = error.message;
+    }
     res.set('Cache-Control', 'no-store');
     res.render('reseller/xui_links', {
       email: result.email,
       links,
+      mobileProfile,
+      mobileProfileError,
       error: null
     });
   } catch (error) {
@@ -250,6 +268,8 @@ router.get('/clients/:clientId/links', async (req, res) => {
     res.status(502).render('reseller/xui_links', {
       email: '',
       links: [],
+      mobileProfile: null,
+      mobileProfileError: null,
       error: error.message
     });
   }

@@ -172,6 +172,9 @@ choice is independent of the selected inbound. The app receives the configured
 pair and can switch between its Xray and V2Ray profiles. The reseller must be
 allowed to use each engine. In the app's **Profile** screen, users can also
 switch to or configure a saved manual profile.
+The account's **Links / QR** action also displays the configured profile for
+its selected engine, with that account's 3x-ui UUID inserted; resellers can
+copy the JSON or scan its QR code.
 
 The same admin page configures a separate **FREE DATA** profile, its validity
 duration, and the installation IDs allowed to retrieve it. Copy an app's

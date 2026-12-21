@@ -253,6 +253,18 @@ function bindXuiClientUuid(coreConfigText, clientUuid) {
   return boundConfig;
 }
 
+function getBoundXuiCoreConfig(slotValue, clientUuid) {
+  const slot = normalizeSlot(slotValue);
+  if (!slot || slot === 'ssh') throw new Error('Emplacement de profil mobile XRAY ou V2RAY requis.');
+  const template = getTemplate(slot);
+  if (!template) throw new Error(`Le profil mobile ${slot.toUpperCase()} n’est pas configuré par l’administrateur.`);
+  const engine = engineForSlot(slot);
+  if (template.Engine !== engine) {
+    throw new Error(`Le profil ${slot.toUpperCase()} configuré ne correspond pas au moteur ${engine}.`);
+  }
+  return bindXuiClientUuid(template.CoreConfig, clientUuid);
+}
+
 function defaultTemplate(engine = DEFAULT_TEMPLATE.Engine) {
   return { ...DEFAULT_TEMPLATE, Engine: engine };
 }
@@ -429,6 +441,7 @@ module.exports = {
   engineForSlot,
   createTemplateFromForm,
   bindXuiClientUuid,
+  getBoundXuiCoreConfig,
   parseCoreConfigTemplate,
   vlessLinkToCoreConfig
 };
