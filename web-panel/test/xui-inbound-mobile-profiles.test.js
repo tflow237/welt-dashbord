@@ -42,18 +42,18 @@ const store = require('../lib/xuiInboundMobileProfiles');
 
 test('one inbound can offer two mobile profiles and account engine selects the matching slot', () => {
   records.clear();
-  assert.deepEqual(store.setForInbound('default', 1, ['v2ray1', 'XRAY']), ['xray', 'v2ray1']);
+  assert.deepEqual(store.setForInbound('default', 1, ['v2ray1', 'XRAY1']), ['xray1', 'v2ray1']);
   store.setForInbound('default', 2, 'v2ray3');
   store.setForInbound('panel2', 1, 'v2ray2');
 
-  assert.deepEqual(store.listForPanel('default'), { 1: ['xray', 'v2ray1'], 2: ['v2ray3'] });
+  assert.deepEqual(store.listForPanel('default'), { 1: ['xray1', 'v2ray1'], 2: ['v2ray3'] });
   assert.deepEqual(store.listForPanel('panel2'), { 1: ['v2ray2'] });
   const account = {
     panel_id: 'default',
     inbound_ids_json: '[1]'
   };
-  assert.deepEqual(store.getSlotsForAccount(account), ['xray', 'v2ray1']);
-  assert.equal(store.getSlotForAccount(account, 'xray'), 'xray');
+  assert.deepEqual(store.getSlotsForAccount(account), ['xray1', 'v2ray1']);
+  assert.equal(store.getSlotForAccount(account, 'xray'), 'xray1');
   assert.equal(store.getSlotForAccount(account, 'v2ray'), 'v2ray1');
   assert.equal(store.getSlotForAccount({
     panel_id: 'default',
@@ -63,13 +63,13 @@ test('one inbound can offer two mobile profiles and account engine selects the m
 
 test('accounts spanning inbounds require at least one common profile slot', () => {
   records.clear();
-  store.setForInbound('default', 1, ['xray', 'v2ray1']);
-  store.setForInbound('default', 2, ['xray']);
+  store.setForInbound('default', 1, ['xray1', 'v2ray1']);
+  store.setForInbound('default', 2, ['xray1']);
 
   assert.deepEqual(store.getSlotsForAccount({
     panel_id: 'default',
     inbound_ids_json: '[1,2]'
-  }), ['xray']);
+  }), ['xray1']);
   store.setForInbound('default', 2, 'v2ray2');
   assert.throws(() => store.getSlotForAccount({
     panel_id: 'default',
@@ -79,9 +79,9 @@ test('accounts spanning inbounds require at least one common profile slot', () =
 
 test('an inbound accepts at most two different profiles and clearing removes all assignments', () => {
   records.clear();
-  assert.throws(() => store.setForInbound('default', 1, ['xray', 'v2ray1', 'v2ray2']), /maximum deux/);
-  assert.throws(() => store.setForInbound('default', 1, ['xray', 'xray']), /doivent être différents/);
-  store.setForInbound('default', 1, ['xray', 'v2ray1']);
+  assert.throws(() =>   store.setForInbound('default', 1, ['xray1', 'v2ray1', 'v2ray2']), /maximum deux/);
+  assert.throws(() => store.setForInbound('default', 1, ['xray1', 'xray']), /doivent être différents/);
+  store.setForInbound('default', 1, ['xray1', 'v2ray1']);
   assert.deepEqual(store.setForInbound('default', 1, []), []);
   assert.deepEqual(store.getSlotsForAccount({
     panel_id: 'default',

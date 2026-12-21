@@ -212,23 +212,23 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
       return res.status(400).json({ error: 'Emplacement de profil mobile invalide.' });
     }
     inboundProfileSlots = client.type === 'xui'
-      ? xuiAccounts.getMobileProfileSlotsForAccount(client)
+      ? xuiAccounts.getPanelMobileProfileSlots(client.panel_id || 'default')
       : [];
     inboundProfileSlot = client.type === 'xui'
-      ? xuiAccounts.getMobileProfileSlotForAccount(client, accountEngine)
+      ? inboundProfileSlots.find((slot) => slot.startsWith(accountEngine)) || null
       : null;
     if (inboundProfileSlots.length === 1 && !inboundProfileSlot) {
       inboundProfileSlot = inboundProfileSlots[0];
       accountEngine = mobileProfileStore.engineForSlot(inboundProfileSlot);
     }
-    if (client.type === 'xui' && inboundProfileSlots.length && !inboundProfileSlot) {
+    if (client.type === 'xui' && !inboundProfileSlot) {
       return res.status(409).json({
-        error: `Aucun profil mobile ${accountEngine.toUpperCase()} n’est attribué aux inbounds de ce compte.`
+        error: `Aucun profil mobile ${accountEngine.toUpperCase()} n’est associé à ce panel XUI.`
       });
     }
-    if (client.type === 'xui' && requestedProfileSlot && inboundProfileSlots.length
+    if (client.type === 'xui' && requestedProfileSlot
       && !inboundProfileSlots.includes(requestedProfileSlot)) {
-      return res.status(403).json({ error: 'Ce profil mobile n’est pas attribué aux inbounds de ce compte.' });
+      return res.status(403).json({ error: 'Ce profil mobile n’est pas associé au panel XUI de ce compte.' });
     }
     profileSlot = requestedProfileSlot
       || inboundProfileSlot
@@ -238,7 +238,7 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
     if (client.type === 'ssh' && profileEngine !== 'ssh') {
       return res.status(409).json({ error: `Le profil ${profileSlot.toUpperCase()} n’est pas compatible avec ce compte SSH.` });
     }
-    if (client.type === 'xui' && !inboundProfileSlots.length && profileEngine !== accountEngine) {
+    if (client.type === 'xui' && !inboundProfileSlots.includes(profileSlot)) {
       return res.status(409).json({ error: `Le profil ${profileSlot.toUpperCase()} n’est pas compatible avec le moteur du compte XUI.` });
     }
     const allowedProfiles = xuiAccounts.getAllowedMobileProfiles({
@@ -270,16 +270,16 @@ router.post('/profile', express.json({ limit: '16kb' }), async (req, res) => {
       if (client.mobile_engine !== storedAccountEngine) {
         return res.status(409).json({ error: 'Le moteur mobile du compte a changé pendant la synchronisation.' });
       }
-      const currentInboundProfileSlots = xuiAccounts.getMobileProfileSlotsForAccount(client);
+      const currentInboundProfileSlots = xuiAccounts.getPanelMobileProfileSlots(client.panel_id || 'default');
       if (currentInboundProfileSlots.join(',') !== inboundProfileSlots.join(',')) {
-        return res.status(409).json({ error: 'Les profils mobiles attribués aux inbounds ont changé; mets à jour le profil à nouveau.' });
+        return res.status(409).json({ error: 'La paire de profils associée au panel a changé; mets à jour le profil à nouveau.' });
       }
       const currentProfiles = xuiAccounts.getAllowedMobileProfiles({
         mobile_profiles_json: client.mobile_profiles_json,
         protocols: client.reseller_protocols
       });
-      if (inboundProfileSlots.length && !currentInboundProfileSlots.includes(profileSlot)) {
-        return res.status(409).json({ error: 'Le profil mobile choisi pour ce moteur a changé; mets à jour le profil à nouveau.' });
+      if (!currentInboundProfileSlots.includes(profileSlot)) {
+        return res.status(409).json({ error: 'La paire de profils associée au panel a changé; mets à jour le profil à nouveau.' });
       }
       if (!currentProfiles.includes(profileEngine)) {
         return res.status(403).json({ error: 'Ce profil mobile n’est plus autorisé pour le revendeur.' });

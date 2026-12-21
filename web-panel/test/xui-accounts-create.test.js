@@ -104,7 +104,7 @@ test('reseller VLESS creation uses the selected active VLESS inbound only', asyn
   assert.equal(createdClients.length, 1);
 });
 
-test('reseller selects an inbound mobile engine and unsupported assignments are rejected', async () => {
+test('reseller can select either panel engine regardless of the VLESS inbound assignment', async () => {
   createdClients.length = 0;
   savedAccounts.length = 0;
   inboundMobileProfileSlots = [
@@ -122,15 +122,13 @@ test('reseller selects an inbound mobile engine and unsupported assignments are 
   assert.equal(createdClients.length, 1);
 
   inboundMobileProfileSlots = [{ panelId: 'default', inbound_id: 12, profile_slot: 'xray' }];
-  await assert.rejects(
-    xuiAccounts.createClient(7, {
+  await xuiAccounts.createClient(7, {
       name: 'Unavailable Engine',
       inboundIds: '12',
       mobileEngine: 'v2ray'
-    }, { type: 'reseller', name: 'reseller' }),
-    /n’est pas attribué/
-  );
-  assert.equal(createdClients.length, 1);
+    }, { type: 'reseller', name: 'reseller' });
+  assert.equal(savedAccounts[1][7], 'v2ray');
+  assert.equal(createdClients.length, 2);
 });
 
 test.after(() => {

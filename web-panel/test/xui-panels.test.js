@@ -35,13 +35,30 @@ test('multiple panel configs preserve isolated APIs without exposing credentials
   assert.equal(registry.getApi('default').panelNumber, 2);
   assert.equal(registry.getApi('panel2').panelNumber, 3);
   assert.deepEqual(registry.listPanels(), [
-    { id: 'default', name: 'Main', configured: true, error: null },
-    { id: 'panel2', name: 'Secondary', configured: true, error: null }
+    { id: 'default', name: 'Main', profileIndex: 1, configured: true, error: null },
+    { id: 'panel2', name: 'Secondary', profileIndex: 2, configured: true, error: null }
   ]);
   assert.equal(JSON.stringify(registry.listPanels()).includes('secret'), false);
   assert.equal(apiConfigs[1].password, 'main-secret');
   assert.equal(apiConfigs[2].token, 'second-secret');
   assert.throws(() => registry.getApi('missing'), /n’est pas déclaré/);
+});
+
+test('stored numbered XUI panels get stable mobile profile indexes', () => {
+  const config = { XUI_PANELS_JSON: '' };
+  const registry = createXuiPanels(config, () => ({
+    isConfigured: true,
+    getConfigurationError: () => null
+  }), () => [
+    { id: 'xui10', name: 'Ten', url: 'https://ten.example.test' },
+    { id: 'default', name: 'Main', url: 'https://main.example.test' },
+    { id: 'xui2', name: 'Two', url: 'https://two.example.test' }
+  ]);
+  assert.deepEqual(registry.listPanels().map(({ id, profileIndex }) => [id, profileIndex]), [
+    ['default', 1],
+    ['xui2', 2],
+    ['xui10', 3]
+  ]);
 });
 
 test('panel config rejects duplicate IDs and invalid JSON explicitly', () => {

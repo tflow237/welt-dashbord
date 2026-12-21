@@ -273,6 +273,12 @@ function getInboundMobileProfileSlots(panelId = 'default') {
   return xuiInboundMobileProfiles.listForPanel(panelId);
 }
 
+function getPanelMobileProfileSlots(panelId = 'default') {
+  const panel = panels.listPanels().find((item) => item.id === String(panelId || 'default'));
+  if (!panel) throw new Error(`Le panel XUI "${panelId}" n’est pas déclaré dans XUI_PANELS_JSON.`);
+  return [`xray${panel.profileIndex}`, `v2ray${panel.profileIndex}`];
+}
+
 function getMobileProfileSlotsForAccount(account) {
   return xuiInboundMobileProfiles.getSlotsForAccount(account);
 }
@@ -525,7 +531,7 @@ async function importResellersByComment(comments, actor, panelId = 'default', na
             username, password_hash, data_quota_gb, max_users, protocols,
             allowed_inbound_ids_json, xui_panel_id, mobile_profiles_json, password_setup_required,
             status, notes
-          ) VALUES (?, ?, ?, ?, '["xui"]', ?, ?, '["xray"]', 1, 'active', ?)
+          ) VALUES (?, ?, ?, ?, '["xui"]', ?, ?, '["xray","v2ray"]', 1, 'active', ?)
         `).run(
           group.targetUsername,
           bcrypt.hashSync(randomPassword, 10),
@@ -540,7 +546,7 @@ async function importResellersByComment(comments, actor, panelId = 'default', na
       } else {
         const protocols = [...new Set([...JSON.parse(reseller.protocols || '[]'), 'xui'])];
         const allowedInbounds = [...new Set([...getAllowedInboundIds(reseller), ...group.inboundIds])];
-        const mobileProfiles = [...new Set([...getAllowedMobileProfiles(reseller), 'xray'])];
+        const mobileProfiles = [...new Set([...getAllowedMobileProfiles(reseller), 'xray', 'v2ray'])];
         db.prepare(`
           UPDATE resellers
           SET protocols = ?, allowed_inbound_ids_json = ?, mobile_profiles_json = ?
@@ -761,8 +767,13 @@ async function createClient(resellerId, input, actor) {
   const quotaGb = parseQuotaGb(input.quotaGb);
   const expiry = parseExpiryDate(input.expiryDate);
   const inboundIds = parseInboundIds(input.inboundIds);
-  const allowedMobileProfiles = getAllowedMobileProfiles(reseller).filter((profile) => profile === 'xray' || profile === 'v2ray');
+  const panelProfileSlots = getPanelMobileProfileSlots(panelId);
+  const allowedMobileProfiles = getAllowedMobileProfiles(reseller)
+    .filter((profile) => profile === 'xray' || profile === 'v2ray');
   const mobileEngine = String(input.mobileEngine || allowedMobileProfiles[0] || 'xray').toLowerCase();
+  if (!panelProfileSlots.some((slot) => slot.startsWith(mobileEngine))) {
+    throw new Error('Le moteur mobile choisi ne correspond pas à ce panel XUI.');
+  }
   const installationId = mobileIdentity.normalizeInstallationId(input.appInstallationId);
   const mobileIdHash = installationId ? mobileIdentity.hashInstallationId(installationId) : null;
   if ((mobileIdHash || input.mobileEngine) && !allowedMobileProfiles.includes(mobileEngine)) {
@@ -787,15 +798,6 @@ async function createClient(resellerId, input, actor) {
   if (!getAllowedInboundIds(reseller).includes(inboundIds[0])) {
     throw new Error('Cet inbound VLESS n’est pas autorisé pour ton compte revendeur.');
   }
-  const inboundProfileAccount = {
-    panel_id: panelId,
-    inbound_ids_json: JSON.stringify(inboundIds)
-  };
-  const inboundProfileSlots = getMobileProfileSlotsForAccount(inboundProfileAccount);
-  if (inboundProfileSlots.length && !getMobileProfileSlotForAccount(inboundProfileAccount, mobileEngine)) {
-    throw new Error('Le moteur mobile choisi n’est pas attribué à l’inbound sélectionné.');
-  }
-
   await refreshUsage({ panelId });
   quota.assertCanCreateClient(reseller, {
     quotaGb,
@@ -864,12 +866,12 @@ async function editClient(accountId, resellerId, input, actor) {
   const allowedMobileProfiles = getAllowedMobileProfiles(reseller)
     .filter((profile) => profile === 'xray' || profile === 'v2ray');
   const mobileEngine = String(input.mobileEngine || previousAccount.mobile_engine || 'xray').toLowerCase();
+  if (!getPanelMobileProfileSlots(previousAccount.panel_id || getPanelId(reseller))
+    .some((slot) => slot.startsWith(mobileEngine))) {
+    throw new Error('Le moteur mobile choisi ne correspond pas à ce panel XUI.');
+  }
   if ((mobileIdHash || input.mobileEngine) && !allowedMobileProfiles.includes(mobileEngine)) {
     throw new Error('Le moteur mobile choisi n’est pas autorisé pour ce revendeur.');
-  }
-  const inboundProfileSlots = getMobileProfileSlotsForAccount(previousAccount);
-  if (inboundProfileSlots.length && !getMobileProfileSlotForAccount(previousAccount, mobileEngine)) {
-    throw new Error('Le moteur mobile choisi n’est pas attribué aux inbounds de ce compte.');
   }
   await refreshUsage({ panelId: previousAccount.panel_id });
   const account = getAccount(accountId, resellerId);
@@ -1099,6 +1101,7 @@ module.exports = {
   listEnabledInbounds,
   listEnabledVlessInbounds,
   getInboundMobileProfileSlots,
+  getPanelMobileProfileSlots,
   getMobileProfileSlotsForAccount,
   getMobileProfileSlotForAccount,
   setInboundMobileProfileSlots,

@@ -266,6 +266,12 @@ function createXuiApi({
           typeof client.email === 'string' &&
           item.email.toLowerCase() === client.email.toLowerCase()
         );
+        const trafficUp = stat && stat.up != null ? Number(stat.up) : NaN;
+        const trafficDown = stat && stat.down != null ? Number(stat.down) : NaN;
+        const traffic = Number.isSafeInteger(trafficUp) && trafficUp >= 0
+          && Number.isSafeInteger(trafficDown) && trafficDown >= 0
+          ? { up: trafficUp, down: trafficDown }
+          : null;
         return {
           ...client,
           id: client.id || (stat && stat.uuid) || '',
@@ -275,10 +281,7 @@ function createXuiApi({
           enable: stat && typeof stat.enable === 'boolean' ? stat.enable : Boolean(client.enable),
           totalGB: client.totalGB ?? (stat && stat.total) ?? 0,
           expiryTime: client.expiryTime ?? (stat && stat.expiryTime) ?? 0,
-          traffic: {
-            up: Number(stat && stat.up) || 0,
-            down: Number(stat && stat.down) || 0
-          }
+          traffic
         };
       });
     });

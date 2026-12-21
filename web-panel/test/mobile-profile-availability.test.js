@@ -18,8 +18,10 @@ const originalGetTemplate = mobileProfileStore.getTemplate;
 const templates = {
   ssh: { Engine: 'ssh' },
   xray: { Engine: 'xray' },
+  xray1: { Engine: 'xray' },
   v2ray1: { Engine: 'v2ray' },
-  v2ray2: { Engine: 'v2ray' }
+  v2ray2: { Engine: 'v2ray' },
+  xray2: { Engine: 'xray' }
 };
 mobileProfileStore.getTemplate = (slot) => templates[slot] || null;
 
@@ -27,16 +29,16 @@ const { getAvailableProfileSlots } = require('../routes/mobile');
 
 test('mobile profile slots include only assigned, permitted engines and configured templates', () => {
   assert.deepEqual(
-    getAvailableProfileSlots('xui', 'xray', ['xray', 'v2ray1'], ['xray', 'v2ray'], 'xray'),
-    ['xray', 'v2ray1']
+    getAvailableProfileSlots('xui', 'xray', ['xray1', 'v2ray1'], ['xray', 'v2ray'], 'xray1'),
+    ['xray1', 'v2ray1']
   );
   assert.deepEqual(
-    getAvailableProfileSlots('xui', 'xray', ['xray', 'v2ray1'], ['xray'], 'xray'),
-    ['xray']
+    getAvailableProfileSlots('xui', 'xray', ['xray1', 'v2ray1'], ['xray'], 'xray1'),
+    ['xray1']
   );
   assert.deepEqual(
-    getAvailableProfileSlots('xui', 'xray', ['xray', 'v2ray3'], ['xray', 'v2ray'], 'xray'),
-    ['xray']
+    getAvailableProfileSlots('xui', 'xray', ['xray2', 'v2ray2'], ['xray', 'v2ray'], 'xray2'),
+    ['xray2', 'v2ray2']
   );
 });
 

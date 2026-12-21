@@ -159,14 +159,14 @@
 
     <div class="panel">
       <div class="panel-head"><h2><%= t('xui.admin.inbounds') %></h2></div>
-      <p class="muted">Attribue jusqu’à deux profils mobiles à chaque inbound VLESS. Le revendeur choisira le moteur correspondant lors de la création du compte.</p>
+      <p class="muted">Chaque panel est automatiquement associé à <b><%= panelMobileProfileSlots.map((slot) => slot.toUpperCase()).join(' / ') %></b>. Le revendeur choisit Xray ou V2Ray lors de la création du compte; ce choix vaut pour tous les inbounds VLESS de ce panel.</p>
       <% if (!inbounds.length) { %>
         <div class="empty-state"><%= t('xui.admin.no_inbounds') %></div>
       <% } else { %>
         <div class="table-scroll">
           <table>
             <thead>
-              <tr><th>ID</th><th>Nom</th><th>Protocole</th><th>Port</th><th>État</th><th><%= t('xui.admin.managed_clients') %></th><th>Trafic</th><th>Profils mobiles (max. 2)</th><th></th></tr>
+              <tr><th>ID</th><th>Nom</th><th>Protocole</th><th>Port</th><th>État</th><th><%= t('xui.admin.managed_clients') %></th><th>Trafic</th><th>Profils mobiles du panel</th><th></th></tr>
             </thead>
             <tbody>
               <% inbounds.forEach((inbound) => { %>
@@ -180,25 +180,7 @@
                   <td class="mono"><%= fmtData(inbound.trafficGb) %></td>
                   <td>
                     <% if (String(inbound.protocol || '').toLowerCase() === 'vless') { %>
-                      <form method="POST" action="/admin/xui/inbounds/<%= inbound.id %>/mobile-profile">
-                        <input type="hidden" name="panelId" value="<%= panelId %>">
-                        <% const inboundSlots = inbound.mobileProfileSlots || []; %>
-                        <label for="mobile-profile-1-<%= inbound.id %>">Profil 1</label>
-                        <select id="mobile-profile-1-<%= inbound.id %>" name="profileSlot1">
-                          <option value="" <%= !inboundSlots[0] ? 'selected' : '' %>>Aucun</option>
-                          <% ['xray', 'v2ray1', 'v2ray2', 'v2ray3'].forEach((slot) => { %>
-                            <option value="<%= slot %>" <%= inboundSlots[0] === slot ? 'selected' : '' %>><%= slot.toUpperCase() %></option>
-                          <% }) %>
-                        </select>
-                        <label for="mobile-profile-2-<%= inbound.id %>">Profil 2</label>
-                        <select id="mobile-profile-2-<%= inbound.id %>" name="profileSlot2">
-                          <option value="" <%= !inboundSlots[1] ? 'selected' : '' %>>Aucun</option>
-                          <% ['xray', 'v2ray1', 'v2ray2', 'v2ray3'].forEach((slot) => { %>
-                            <option value="<%= slot %>" <%= inboundSlots[1] === slot ? 'selected' : '' %>><%= slot.toUpperCase() %></option>
-                          <% }) %>
-                        </select>
-                        <button class="btn small subtle" type="submit">Enregistrer</button>
-                      </form>
+                      <span class="mono"><%= panelMobileProfileSlots.map((slot) => slot.toUpperCase()).join(' / ') %></span>
                     <% } else { %>
                       <span class="muted">—</span>
                     <% } %>

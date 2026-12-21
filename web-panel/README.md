@@ -157,23 +157,21 @@ The admin's **Mobile profile** page configures the app profile/template only.
 It does not create VLESS client accounts or inbounds; resellers create accounts
 from their own **My VLESS accounts** page and choose an active VLESS inbound.
 
-The admin page **Mobile profile** stores five independent profiles: **SSH**,
-**XRAY**, and **V2RAY1–3**. The app can select the profile slot for a linked
-account; the selected slot must match the account engine and the reseller's
-allowed protocols. For Xray/V2Ray, paste a complete client JSON configuration
-with at least one outbound or a `vless://__ID__@...` link. TFLOW converts
-supported VLESS links (including WebSocket, TLS, and Reality settings) into
-Core JSON and replaces the user ID with the linked account's UUID before
-sending it to the app. SSH credentials are only added to SSH profiles. The
-Android app uses the bundled Xray Core runtime for both Xray and
-V2Ray-compatible JSON.
+The admin page **Mobile profile** stores independent, numbered profiles:
+**SSH** and an **XRAYn/V2RAYn** pair for each configured XUI panel, in panel
+order. Configure each pair separately with a complete client JSON configuration
+or a `vless://__ID__@...` link. TFLOW converts supported VLESS links (including
+WebSocket, TLS, and Reality settings) into Core JSON and replaces the user ID
+with the linked account's UUID before sending it to the app. SSH credentials
+are only added to SSH profiles. The Android app uses the bundled Xray Core
+runtime for both Xray and V2Ray-compatible JSON.
 
-Admins can assign up to two distinct slots (**XRAY**, **V2RAY1**, **V2RAY2**,
-or **V2RAY3**) to each VLESS inbound from **Tunnels 3x-ui**. During account
-creation, the reseller chooses **Xray** or **V2Ray**; the mobile profile update
-then uses the matching assigned slot. The reseller must be allowed to use that
-engine. If an account spans multiple inbounds, the inbounds must share at least
-one assigned slot.
+Each XUI panel's pair is shared by all of its VLESS inbounds. During account
+creation, the reseller chooses **XRAYn** or **V2RAYn** for that panel; the
+choice is independent of the selected inbound. The app receives the configured
+pair and can switch between its Xray and V2Ray profiles. The reseller must be
+allowed to use each engine. In the app's **Profile** screen, users can also
+switch to or configure a saved manual profile.
 
 The same admin page configures a separate **FREE DATA** profile, its validity
 duration, and the installation IDs allowed to retrieve it. Copy an app's

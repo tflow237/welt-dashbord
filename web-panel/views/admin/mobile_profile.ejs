@@ -22,13 +22,7 @@
         · <%= profileConfigured ? t('mobile_profile.configured') : t('mobile_profile.not_configured') %>
       </p>
       <div class="checkbox-row" style="margin:12px 0 20px;">
-        <% [
-          ['ssh', 'SSH'],
-          ['xray', 'XRAY'],
-          ['v2ray1', 'V2RAY1'],
-          ['v2ray2', 'V2RAY2'],
-          ['v2ray3', 'V2RAY3']
-        ].forEach(([slot, label]) => { %>
+        <% profileOptions.forEach(({ slot, label }) => { %>
           <a class="btn small <%= profileSlot === slot ? '' : 'subtle' %>" href="/admin/mobile-profile?slot=<%= slot %>"><%= label %></a>
         <% }) %>
       </div>

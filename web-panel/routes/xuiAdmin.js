@@ -68,6 +68,7 @@ router.get('/', async (req, res) => {
   }
   let inbounds = [];
   let connectionError = selectionError || xuiAccounts.getConfigurationError(panelId);
+  const panelMobileProfileSlots = xuiAccounts.getPanelMobileProfileSlots(panelId);
   let syncWarning = null;
   if (!connectionError) {
     try {
@@ -101,6 +102,7 @@ router.get('/', async (req, res) => {
 
   res.render('admin/xui', {
     inbounds,
+    panelMobileProfileSlots,
     managedClientCount: db.prepare('SELECT COUNT(*) AS count FROM xui_clients WHERE panel_id = ? AND deleted = 0')
       .get(panelId).count,
     panelOptions,

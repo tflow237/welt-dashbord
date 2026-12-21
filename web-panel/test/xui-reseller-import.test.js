@@ -53,7 +53,7 @@ const db = {
             protocols: '["xui"]',
             allowed_inbound_ids_json,
             xui_panel_id,
-            mobile_profiles_json: '["xray"]',
+            mobile_profiles_json: '["xray","v2ray"]',
             password_setup_required: 1,
             status: 'active',
             notes
@@ -347,7 +347,7 @@ test('confirmed comment import creates a locked reseller and preserves XUI accou
   assert.equal(reseller.data_quota_gb, 5);
   assert.deepEqual(JSON.parse(reseller.protocols), ['xui']);
   assert.deepEqual(JSON.parse(reseller.allowed_inbound_ids_json), [12]);
-  assert.deepEqual(JSON.parse(reseller.mobile_profiles_json), ['xray']);
+  assert.deepEqual(JSON.parse(reseller.mobile_profiles_json), ['xray', 'v2ray']);
 
   const account = clientRows.find((row) => row.email === 'fabrice-client');
   assert.equal(account.reseller_id, reseller.id);

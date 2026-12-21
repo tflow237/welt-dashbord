@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS mobile_free_data_devices (
 CREATE TABLE IF NOT EXISTS xui_inbound_mobile_profiles (
   panel_id TEXT NOT NULL,
   inbound_id INTEGER NOT NULL,
-  profile_slot TEXT NOT NULL CHECK (profile_slot IN ('xray', 'v2ray1', 'v2ray2', 'v2ray3')),
+  profile_slot TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (panel_id, inbound_id, profile_slot)
 );
@@ -79,7 +79,7 @@ const inboundMobileProfilePrimaryKey = db.prepare(
   .sort((left, right) => left.pk - right.pk)
   .map((column) => column.name);
 if (inboundMobileProfilesSchema && (
-  !inboundMobileProfilesSchema.sql.includes("'xray'")
+  inboundMobileProfilesSchema.sql.includes('CHECK (profile_slot IN')
   || inboundMobileProfilePrimaryKey.join(',') !== 'panel_id,inbound_id,profile_slot'
 )) {
   db.transaction(() => {
@@ -87,7 +87,7 @@ if (inboundMobileProfilesSchema && (
       CREATE TABLE xui_inbound_mobile_profiles_migration (
         panel_id TEXT NOT NULL,
         inbound_id INTEGER NOT NULL,
-        profile_slot TEXT NOT NULL CHECK (profile_slot IN ('xray', 'v2ray1', 'v2ray2', 'v2ray3')),
+        profile_slot TEXT NOT NULL,
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         PRIMARY KEY (panel_id, inbound_id, profile_slot)
       )

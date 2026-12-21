@@ -197,6 +197,27 @@ test('XUI API reads clients and traffic from the inbound list endpoint', async (
   }]);
 });
 
+test('XUI API does not turn missing traffic statistics into zero counters', async () => {
+  const api = createXuiApi({
+    baseUrl: 'http://localhost:2053/',
+    token: 'test-token',
+    fetchImpl: async () => new Response(JSON.stringify({
+      success: true,
+      obj: [{
+        id: 12,
+        protocol: 'vless',
+        settings: JSON.stringify({
+          clients: [{ email: 'client@example.test', id: 'client-uuid', totalGB: 5000, enable: true }]
+        }),
+        clientStats: []
+      }]
+    }), { status: 200 })
+  });
+
+  const [client] = await api.listClients();
+  assert.equal(client.traffic, null);
+});
+
 test('XUI API reads online clients from the inbound onlines endpoint', async () => {
   let captured;
   const api = createXuiApi({

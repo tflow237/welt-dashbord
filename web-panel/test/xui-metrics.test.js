@@ -30,5 +30,8 @@ test('XUI usage remains cumulative when 3x-ui resets a traffic counter', () => {
 
 test('XUI usage ignores missing or invalid traffic samples', () => {
   assert.equal(applyTrafficSample({ usage_gb: 0 }, null), null);
+  assert.equal(applyTrafficSample({ usage_gb: 0 }, { up: null, down: 1 }), null);
   assert.equal(applyTrafficSample({ usage_gb: 0 }, { up: 'invalid', down: 1 }), null);
+  assert.equal(applyTrafficSample({ usage_gb: 0 }, { up: -1, down: 1 }), null);
+  assert.equal(applyTrafficSample({ usage_gb: 0 }, { up: 1.5, down: 1 }), null);
 });

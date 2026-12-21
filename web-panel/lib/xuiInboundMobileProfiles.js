@@ -1,14 +1,39 @@
 const db = require('../db/database');
 
-const PROFILE_SLOTS = ['xray', 'v2ray1', 'v2ray2', 'v2ray3'];
-const PROFILE_SLOT_SET = new Set(PROFILE_SLOTS);
+const MAX_PROFILE_INDEX = 32;
 const PANEL_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+function isProfileSlot(value) {
+  const slot = normalizeLegacySlot(value);
+  const match = /^(xray|v2ray)(\d+)$/.exec(slot);
+  if (!match) return false;
+  const index = Number(match[2]);
+  return Number.isInteger(index) && index >= 1 && index <= MAX_PROFILE_INDEX;
+}
+
+function normalizeLegacySlot(value) {
+  const slot = String(value || '').trim().toLowerCase();
+  if (slot === 'xray') return 'xray1';
+  if (slot === 'v2ray') return 'v2ray1';
+  return slot;
+}
+
+function compareProfileSlots(left, right) {
+  const leftMatch = /^(xray|v2ray)(\d+)$/.exec(left);
+  const rightMatch = /^(xray|v2ray)(\d+)$/.exec(right);
+  if (!leftMatch || !rightMatch) return left.localeCompare(right);
+  const indexOrder = Number(leftMatch[2]) - Number(rightMatch[2]);
+  if (indexOrder) return indexOrder;
+  return leftMatch[1] === rightMatch[1]
+    ? 0
+    : leftMatch[1] === 'xray' ? -1 : 1;
+}
 
 function normalizeProfileSlot(value) {
   if (value == null || value === '') return null;
-  const slot = String(value).trim().toLowerCase();
-  if (!PROFILE_SLOT_SET.has(slot)) {
-    throw new Error('Choisis un profil mobile XRAY, V2RAY1, V2RAY2 ou V2RAY3.');
+  const slot = normalizeLegacySlot(value);
+  if (!isProfileSlot(slot)) {
+    throw new Error('Choisis un profil mobile XRAYn ou V2RAYn associé au panel.');
   }
   return slot;
 }
@@ -23,7 +48,7 @@ function normalizeProfileSlots(value) {
   if (slots.length > 2) {
     throw new Error('Un inbound peut recevoir au maximum deux profils mobiles.');
   }
-  return PROFILE_SLOTS.filter((slot) => slots.includes(slot));
+  return slots.sort(compareProfileSlots);
 }
 
 function validatePanelAndInbound(panelId, inboundId) {
@@ -48,12 +73,14 @@ function listForPanel(panelId) {
   `).all(panelId);
   const profilesByInbound = {};
   for (const row of rows) {
+    const profileSlot = normalizeLegacySlot(row.profile_slot);
+    if (!isProfileSlot(profileSlot)) continue;
     const inboundId = String(row.inbound_id);
     if (!profilesByInbound[inboundId]) profilesByInbound[inboundId] = [];
-    profilesByInbound[inboundId].push(row.profile_slot);
+    profilesByInbound[inboundId].push(profileSlot);
   }
   for (const profileSlots of Object.values(profilesByInbound)) {
-    profileSlots.sort((left, right) => PROFILE_SLOTS.indexOf(left) - PROFILE_SLOTS.indexOf(right));
+    profileSlots.sort(compareProfileSlots);
   }
   return profilesByInbound;
 }
@@ -85,16 +112,17 @@ function getSlotsForAccount(account) {
   const slotsByInbound = new Map(ids.map((id) => [id, new Set()]));
   for (const row of rows) {
     const slots = slotsByInbound.get(Number(row.inbound_id));
-    if (slots && PROFILE_SLOT_SET.has(row.profile_slot)) slots.add(row.profile_slot);
+    const profileSlot = normalizeLegacySlot(row.profile_slot);
+    if (slots && isProfileSlot(profileSlot)) slots.add(profileSlot);
   }
   const configuredInboundSlots = ids
     .map((id) => slotsByInbound.get(id))
     .filter((slots) => slots.size > 0);
   if (!configuredInboundSlots.length) return [];
 
-  const commonSlots = PROFILE_SLOTS.filter((slot) =>
-    configuredInboundSlots.every((slots) => slots.has(slot))
-  );
+  const commonSlots = [...configuredInboundSlots[0]]
+    .filter((slot) => configuredInboundSlots.every((slots) => slots.has(slot)))
+    .sort(compareProfileSlots);
   if (!commonSlots.length) {
     throw new Error('Les inbounds de ce compte n’ont pas de profil mobile commun; attribue au moins un même profil à ses inbounds.');
   }
@@ -106,7 +134,7 @@ function getSlotForAccount(account, engine) {
   if (engine == null) return slots[0] || null;
   const normalizedEngine = String(engine).trim().toLowerCase();
   if (!['xray', 'v2ray'].includes(normalizedEngine)) return null;
-  return slots.find((slot) => (slot === 'xray' ? 'xray' : 'v2ray') === normalizedEngine) || null;
+  return slots.find((slot) => slot.startsWith(normalizedEngine)) || null;
 }
 
 function setForInbound(panelId, inboundId, value) {

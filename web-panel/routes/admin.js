@@ -134,13 +134,23 @@ router.get('/activity', (req, res) => {
 });
 
 router.get('/mobile-profile', (req, res) => {
-  const requestedSlot = req.query.slot || req.query.engine || 'xray';
-  const profileSlot = mobileProfileStore.normalizeSlot(requestedSlot) || 'xray';
+  const requestedSlot = req.query.slot || req.query.engine || 'xray1';
+  const profileSlot = mobileProfileStore.normalizeSlot(requestedSlot) || 'xray1';
   const engine = mobileProfileStore.engineForSlot(profileSlot);
+  const profileOptions = [{ slot: 'ssh', label: 'SSH' }];
+  for (const panel of xuiAccounts.listPanels()) {
+    for (const slot of [`xray${panel.profileIndex}`, `v2ray${panel.profileIndex}`]) {
+      profileOptions.push({
+        slot,
+        label: `${slot.toUpperCase()} · ${panel.name}`
+      });
+    }
+  }
   res.render('admin/mobile_profile', {
     profile: mobileProfileStore.getTemplate(profileSlot) || mobileProfileStore.defaultTemplate(engine),
     profileConfigured: mobileProfileStore.isConfigured(profileSlot),
     profileSlot,
+    profileOptions,
     selectedEngine: engine,
     freeDataSettings: mobileFreeDataStore.getSettings(),
     storageKeyConfigured: mobileProfileStore.isStorageKeyConfigured(),

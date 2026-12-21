@@ -132,6 +132,50 @@ test('V2Ray profile slots are stored independently and do not fall back to the s
   }
 });
 
+test('numbered Xray and V2Ray profiles use independent slots for each XUI panel', () => {
+  const dbPath = require.resolve('../db/database');
+  const originalDatabase = require.cache[dbPath];
+  const config = require('../config');
+  const originalStorageKey = config.MOBILE_PROFILE_STORAGE_KEY;
+  const settings = new Map();
+  require.cache[dbPath] = {
+    id: dbPath,
+    filename: dbPath,
+    loaded: true,
+    exports: {
+      prepare: () => ({
+        get: (key) => settings.has(key) ? { value: settings.get(key) } : null,
+        run: (key, value) => settings.set(key, value)
+      })
+    }
+  };
+  config.MOBILE_PROFILE_STORAGE_KEY = storageKey;
+  try {
+    const makeProfile = (engine, host) => mobileProfileStore.createTemplateFromForm({
+      Engine: engine,
+      CoreConfig: JSON.stringify({
+        outbounds: [{
+          protocol: 'vless',
+          settings: { vnext: [{ address: host, port: 443, users: [{ id: 'template-id' }] }] }
+        }]
+      })
+    });
+    const xray = makeProfile('xray', 'xray-two.example.test');
+    const v2ray = makeProfile('v2ray', 'v2ray-two.example.test');
+    mobileProfileStore.saveTemplate(xray, 'xray2');
+    mobileProfileStore.saveTemplate(v2ray, 'v2ray2');
+
+    assert.deepEqual(mobileProfileStore.getTemplate('xray2'), xray);
+    assert.deepEqual(mobileProfileStore.getTemplate('v2ray2'), v2ray);
+    assert.equal(settings.has('mobile_profile_xray2_v1'), true);
+    assert.equal(settings.has('mobile_profile_v2ray2_v1'), true);
+  } finally {
+    config.MOBILE_PROFILE_STORAGE_KEY = originalStorageKey;
+    delete require.cache[dbPath];
+    if (originalDatabase) require.cache[dbPath] = originalDatabase;
+  }
+});
+
 test('mobile profile form builds the complete app template without shared credentials', () => {
   const template = mobileProfileStore.createTemplateFromForm({
     ServerSSH: 'ssh.example.test:443',

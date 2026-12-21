@@ -81,10 +81,10 @@
             <label>Moteur mobile</label>
             <select name="mobileEngine" data-xui-client-mobile-engine>
               <% mobileEngines.forEach((engine) => { %>
-                <option value="<%= engine %>"><%= engine === 'xray' ? 'Xray' : 'V2Ray' %></option>
+                <option value="<%= engine %>"><%= panelMobileProfileSlots.find((slot) => slot.startsWith(engine)).toUpperCase() %></option>
               <% }) %>
             </select>
-            <div class="server-stat-hint">Choisis un moteur attribué à l’inbound; l’application utilisera son profil mobile et l’UUID du compte.</div>
+            <div class="server-stat-hint">Le moteur choisit le profil associé au panel (<%= panelMobileProfileSlots.map((slot) => slot.toUpperCase()).join(' / ') %>), quel que soit l’inbound. L’application reçoit l’UUID du compte.</div>
           <% } %>
           <label><%= t('clients.mobile_id_label') %></label>
           <input type="text" name="appInstallationId" maxlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" spellcheck="false">
@@ -93,7 +93,7 @@
           <select name="inboundIds" required data-xui-client-inbound>
             <option value=""><%= t('xui.reseller.select_inbound') %></option>
             <% vlessInbounds.forEach((inbound) => { %>
-              <option value="<%= inbound.id %>" data-mobile-engines="<%= inbound.mobileEngines.join(',') %>"><%= inbound.remark || 'VLESS' %> :<%= inbound.port %><%= inbound.mobileProfileSlots.length ? ' · ' + inbound.mobileProfileSlots.map((slot) => slot.toUpperCase()).join('/') : '' %></option>
+              <option value="<%= inbound.id %>" data-mobile-engines="<%= inbound.mobileEngines.join(',') %>"><%= inbound.remark || 'VLESS' %> :<%= inbound.port %></option>
             <% }) %>
           </select>
           <div class="server-stat-hint"><%= t('xui.reseller.one_inbound_hint') %></div>

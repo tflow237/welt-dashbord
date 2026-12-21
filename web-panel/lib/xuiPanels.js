@@ -7,8 +7,17 @@ function normalizeStoredPanels(storedPanels) {
   return Array.isArray(storedPanels) ? storedPanels : [storedPanels];
 }
 
+function compareStoredPanels(left, right) {
+  if (left.id === 'default') return -1;
+  if (right.id === 'default') return 1;
+  const leftNumber = Number((left.id.match(/(\d+)$/) || [])[1]);
+  const rightNumber = Number((right.id.match(/(\d+)$/) || [])[1]);
+  if (leftNumber && rightNumber && leftNumber !== rightNumber) return leftNumber - rightNumber;
+  return left.id.localeCompare(right.id);
+}
+
 function readPanelConfigs(config, storedPanels = null) {
-  const savedPanels = normalizeStoredPanels(storedPanels);
+  const savedPanels = normalizeStoredPanels(storedPanels).sort(compareStoredPanels);
   if (!String(config.XUI_PANELS_JSON || '').trim()) {
     const defaults = {
       id: 'default',
@@ -146,9 +155,16 @@ function createXuiPanels(config, createApi = createXuiApi, getStoredPanelConfigs
 
   function listPanels() {
     if (configError) return [];
+    const profileIndices = new Map();
+    let profileIndex = 0;
+    for (const panel of configs) {
+      if (panel.id === 'default' && !String(panel.url || '').trim()) continue;
+      profileIndices.set(panel.id, ++profileIndex);
+    }
     return [...panels.values()].map(({ id, name, api }) => ({
       id,
       name,
+      profileIndex: profileIndices.get(id) || 1,
       configured: api.isConfigured,
       error: getConfigurationError(id)
     }));
