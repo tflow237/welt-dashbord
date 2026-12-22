@@ -11,13 +11,30 @@ set -e
 REPO_URL="https://github.com/tflow237/welt-dashbord.git"
 INSTALL_DIR="/opt/nova-x-tunnel"
 FULL_INSTALL=false
+EDGE_HTTP_PORT=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --full|--full-install) FULL_INSTALL=true; shift ;;
+    --edge-http-port)
+      EDGE_HTTP_PORT="$2"
+      shift 2
+      ;;
+    --edge-http-port=*)
+      EDGE_HTTP_PORT="${1#*=}"
+      shift
+      ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
+
+if [[ -n "$EDGE_HTTP_PORT" ]]; then
+  if [[ ! "$EDGE_HTTP_PORT" =~ ^[0-9]+$ ]] || (( EDGE_HTTP_PORT < 1 || EDGE_HTTP_PORT > 65535 )) || [[ "$EDGE_HTTP_PORT" == "80" ]]; then
+    echo "Error: --edge-http-port must be a port number other than 80." >&2
+    exit 2
+  fi
+  export EDGE_PUBLIC_HTTP_PORT="$EDGE_HTTP_PORT"
+fi
 
 if [[ $EUID -ne 0 ]]; then
   echo "Error: This script must be run as root (sudo)."
@@ -65,7 +82,11 @@ if [[ "$FULL_INSTALL" == true ]]; then
   if systemctl is-active --quiet haproxy && systemctl is-active --quiet nginx; then
     echo "✅ TFLOW Edge Stack is already active; leaving its configuration unchanged."
   else
-    echo "🔒 Configuring the TFLOW Edge Stack (HAProxy 80/443 + internal Nginx)..."
+    if [[ -n "$EDGE_HTTP_PORT" ]]; then
+      echo "🔒 Configuring the TFLOW Edge Stack (HAProxy ${EDGE_HTTP_PORT}/443 + internal Nginx)..."
+    else
+      echo "🔒 Configuring the TFLOW Edge Stack (HAProxy 80/443 + internal Nginx)..."
+    fi
     bash terminal-panel/menu.sh --exec-interactive install_ssl_tunnel
     systemctl is-active --quiet haproxy
     systemctl is-active --quiet nginx

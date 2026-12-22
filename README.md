@@ -67,6 +67,14 @@ SOCKS/WS proxy, and web Admin/Reseller panel):
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tflow237/welt-dashbord/main/bootstrap.sh | sudo bash -s -- --full
 ```
+To use 8080 instead of port 80 for the public HAProxy HTTP edge (for example
+when another service owns port 80), run:
+```bash
+curl -fsSL https://raw.githubusercontent.com/tflow237/welt-dashbord/main/bootstrap.sh | sudo bash -s -- --full --edge-http-port 8080
+```
+Port 8080 must be free and reachable for Certbot HTTP-01 validation if an
+existing certificate is not used. Port 443 and the TFLOW internal ports must
+also be available.
 The full installer is interactive: it confirms existing HAProxy/Nginx
 configuration changes, checks firewall and proxy ports, then asks for the web
 panel domain and TLS settings. The Python WS proxy defaults to port 8081 to

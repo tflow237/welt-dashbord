@@ -39,8 +39,8 @@ SSL_CERT_CHAIN_FILE="$SSL_CERT_DIR/novaxtunnel.crt"
 SSL_CERT_KEY_FILE="$SSL_CERT_DIR/novaxtunnel.key"
 EDGE_CERT_INFO_FILE="$DB_DIR/edge_cert.conf"
 NGINX_PORTS_FILE="$DB_DIR/nginx_ports.conf"
-EDGE_PUBLIC_HTTP_PORT="80"
-EDGE_PUBLIC_TLS_PORT="443"
+EDGE_PUBLIC_HTTP_PORT="${EDGE_PUBLIC_HTTP_PORT:-80}"
+EDGE_PUBLIC_TLS_PORT="${EDGE_PUBLIC_TLS_PORT:-443}"
 NGINX_INTERNAL_HTTP_PORT="8880"
 NGINX_INTERNAL_TLS_PORT="8443"
 HAPROXY_INTERNAL_DECRYPT_PORT="10443"
@@ -2577,9 +2577,13 @@ obtain_certbot_edge_cert() {
     }
 
     echo -e "\n${C_BLUE}🚀 Requesting a Certbot certificate for ${C_YELLOW}$domain_name${C_RESET}"
-    if ! certbot certonly --standalone -d "$domain_name" --non-interactive --agree-tos -m "$email"; then
+    local certbot_args=(certbot certonly --standalone -d "$domain_name" --non-interactive --agree-tos -m "$email")
+    if [[ "$EDGE_PUBLIC_HTTP_PORT" != "80" ]]; then
+        certbot_args+=(--http-01-port "$EDGE_PUBLIC_HTTP_PORT")
+    fi
+    if ! "${certbot_args[@]}"; then
         echo -e "\n${C_RED}❌ Certbot failed to obtain a certificate.${C_RESET}"
-        echo -e "${C_YELLOW}ℹ️ Make sure the domain points to this server and port 80 is reachable.${C_RESET}"
+        echo -e "${C_YELLOW}ℹ️ Make sure the domain points to this server and port ${EDGE_PUBLIC_HTTP_PORT} is reachable for HTTP-01 validation.${C_RESET}"
         restore_edge_services "$restart_nginx" "$restart_haproxy"
         return 1
     fi
@@ -2813,7 +2817,7 @@ defaults
 # TIER 1: PORT ${EDGE_PUBLIC_HTTP_PORT} (Cleartext Payloads & Raw SSH)
 # ====================================================================
 frontend port_80_edge
-    bind *:80
+    bind *:${EDGE_PUBLIC_HTTP_PORT}
     mode tcp
     tcp-request inspect-delay 2s
 
@@ -2831,7 +2835,7 @@ frontend port_80_edge
 # TIER 1: PORT 443 (TLS v2ray, SSL Payloads, Raw SSH)
 # ====================================================================
 frontend port_443_edge
-    bind *:443
+    bind *:${EDGE_PUBLIC_TLS_PORT}
     mode tcp
     tcp-request inspect-delay 2s
 
