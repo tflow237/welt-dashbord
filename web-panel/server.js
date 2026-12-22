@@ -25,6 +25,7 @@ const mobileRoutes = require('./routes/mobile');
 const publicUsageRoutes = require('./routes/publicUsage');
 const mobileLive = require('./lib/mobileLive');
 const mobileGatewayAuth = require('./lib/mobileGatewayAuth');
+const { validateRequestOrigin } = require('./lib/requestOrigin');
 const { WebSocketServer } = require('ws');
 
 const app = express();
@@ -65,26 +66,8 @@ app.use(session({
 // Reject browser state changes whose Origin or Referer points outside this panel.
 // Requests without those headers (for example mobile/API clients) are handled by their own auth.
 app.use((req, res, next) => {
-  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
-  const source = req.get('Origin') || req.get('Referer');
-  if (!source) return next();
-  try {
-    const supplied = new URL(source);
-    const requestHost = req.get('host');
-    if (!requestHost) return res.status(403).send('Forbidden: missing request host.');
-    const expectedHostname = requestHost.replace(/:\d+$/, '').toLowerCase();
-    if (supplied.hostname.toLowerCase() !== expectedHostname) {
-      return res.status(403).send('Forbidden: cross-origin request.');
-    }
-    const forwardedProtocol = req.get('X-Forwarded-Proto');
-    const requestProtocol = config.BEHIND_TLS_PROXY && forwardedProtocol
-      ? String(forwardedProtocol).split(',')[0].trim().toLowerCase()
-      : req.protocol.toLowerCase();
-    if (supplied.protocol !== `${requestProtocol}:`) {
-      return res.status(403).send('Forbidden: cross-origin request.');
-    }
-    return next();
-  } catch {}
+  if (validateRequestOrigin(req, config)) return next();
+  if (!req.get('host')) return res.status(403).send('Forbidden: missing request host.');
   return res.status(403).send('Forbidden: cross-origin request.');
 });
 
