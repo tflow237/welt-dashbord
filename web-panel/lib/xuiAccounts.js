@@ -276,7 +276,7 @@ function getInboundMobileProfileSlots(panelId = 'default') {
 
 function getPanelMobileProfileSlots(panelId = 'default') {
   const panel = panels.listPanels().find((item) => item.id === String(panelId || 'default'));
-  if (!panel) throw new Error(`Le panel XUI "${panelId}" n’est pas déclaré dans XUI_PANELS_JSON.`);
+  if (!panel) return [];
   return [`xray${panel.profileIndex}`, `v2ray${panel.profileIndex}`];
 }
 

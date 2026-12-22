@@ -2,31 +2,50 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-copy-vless-id]').forEach((button) => {
     button.addEventListener('click', async () => {
       const originalLabel = button.dataset.copyLabel;
+      const fallbackCopy = (text) => {
+        const input = document.createElement('textarea');
+        input.value = text;
+        input.setAttribute('readonly', '');
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        const copied = document.execCommand('copy');
+        input.remove();
+        if (!copied) throw new Error(button.dataset.errorLabel);
+      };
+
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
       try {
         const response = await fetch(`/reseller/xui/clients/${encodeURIComponent(button.dataset.clientId)}/vless-id`, {
           headers: { Accept: 'application/json' },
           credentials: 'same-origin'
         });
-        const payload = await response.json();
+        let payload = {};
+        try {
+          payload = await response.json();
+        } catch {
+          throw new Error(button.dataset.errorLabel);
+        }
         if (!response.ok || !payload.uuid) throw new Error(payload.error || button.dataset.errorLabel);
         if (navigator.clipboard && window.isSecureContext) {
-          await navigator.clipboard.writeText(payload.uuid);
+          try {
+            await navigator.clipboard.writeText(payload.uuid);
+          } catch {
+            fallbackCopy(payload.uuid);
+          }
         } else {
-          const input = document.createElement('textarea');
-          input.value = payload.uuid;
-          input.setAttribute('readonly', '');
-          input.style.position = 'fixed';
-          input.style.opacity = '0';
-          document.body.appendChild(input);
-          input.select();
-          if (!document.execCommand('copy')) throw new Error(button.dataset.errorLabel);
-          input.remove();
+          fallbackCopy(payload.uuid);
         }
         button.textContent = button.dataset.copiedLabel;
         window.setTimeout(() => { button.textContent = originalLabel; }, 1800);
       } catch (error) {
         button.textContent = error.message || button.dataset.errorLabel;
         window.setTimeout(() => { button.textContent = originalLabel; }, 2400);
+      } finally {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
       }
     });
   });

@@ -115,6 +115,10 @@
         <div class="stat-label"><%= t('xui.admin.traffic') %></div>
         <div class="stat-value"><%= fmtData(inbounds.reduce((total, inbound) => total + inbound.trafficGb, 0)) %></div>
       </div>
+      <div class="stat-card">
+        <div class="stat-label">Utilisateurs en ligne</div>
+        <div class="stat-value"><%= onlineClientCount %></div>
+      </div>
     </div>
 
     <% if (!connectionError) { %>

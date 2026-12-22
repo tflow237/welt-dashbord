@@ -68,8 +68,16 @@ router.get('/', async (req, res) => {
   }
   let inbounds = [];
   let connectionError = selectionError || xuiAccounts.getConfigurationError(panelId);
-  const panelMobileProfileSlots = xuiAccounts.getPanelMobileProfileSlots(panelId);
+  let panelMobileProfileSlots = [];
+  try {
+    panelMobileProfileSlots = xuiAccounts.getPanelMobileProfileSlots(panelId);
+  } catch (error) {
+    panelMobileProfileSlots = [];
+    if (!selectionError) selectionError = error.message;
+    connectionError = connectionError || error.message;
+  }
   let syncWarning = null;
+  let onlineClientCount = 0;
   if (!connectionError) {
     try {
       const rows = await xuiAccounts.listInbounds(panelId);
@@ -98,11 +106,21 @@ router.get('/', async (req, res) => {
         syncWarning = error.message;
       }
     }
+    try {
+      const onlineEmails = await xuiAccounts.getOnlineEmails(panelId);
+      const managedEmails = db.prepare(
+        'SELECT LOWER(email) AS email FROM xui_clients WHERE panel_id = ? AND deleted = 0'
+      ).all(panelId).map((row) => row.email);
+      onlineClientCount = managedEmails.filter((email) => onlineEmails.has(email)).length;
+    } catch (error) {
+      syncWarning = syncWarning || error.message;
+    }
   }
 
   res.render('admin/xui', {
     inbounds,
     panelMobileProfileSlots,
+    onlineClientCount,
     managedClientCount: db.prepare('SELECT COUNT(*) AS count FROM xui_clients WHERE panel_id = ? AND deleted = 0')
       .get(panelId).count,
     panelOptions,
