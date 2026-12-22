@@ -25,7 +25,6 @@ const mobileRoutes = require('./routes/mobile');
 const publicUsageRoutes = require('./routes/publicUsage');
 const mobileLive = require('./lib/mobileLive');
 const mobileGatewayAuth = require('./lib/mobileGatewayAuth');
-const { validateRequestOrigin } = require('./lib/requestOrigin');
 const { WebSocketServer } = require('ws');
 
 const app = express();
@@ -62,14 +61,6 @@ app.use(session({
     secure: useSecureCookies
   }
 }));
-
-// Reject browser state changes whose Origin or Referer points outside this panel.
-// Requests without those headers (for example mobile/API clients) are handled by their own auth.
-app.use((req, res, next) => {
-  if (validateRequestOrigin(req, config)) return next();
-  if (!req.get('host')) return res.status(403).send('Forbidden: missing request host.');
-  return res.status(403).send('Forbidden: cross-origin request.');
-});
 
 // Make role/username available to every EJS view without repeating it in every render() call.
 app.use((req, res, next) => {
