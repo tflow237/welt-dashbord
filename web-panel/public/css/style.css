@@ -326,6 +326,7 @@ form.inline { display: inline; }
   display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 50;
   min-width: 200px; background: var(--surface); border: 1px solid var(--border);
   border-radius: 10px; box-shadow: var(--shadow-md); padding: 6px; text-align: left;
+  max-height: min(420px, 70vh); overflow-y: auto;
 }
 .action-menu.open .action-menu-dropdown { display: block; }
 .action-menu-item {

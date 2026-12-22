@@ -40,7 +40,17 @@
         const menu = btn.closest('.action-menu');
         const wasOpen = menu.classList.contains('open');
         document.querySelectorAll('.action-menu.open').forEach((m) => m.classList.remove('open'));
-        if (!wasOpen) menu.classList.add('open');
+        if (!wasOpen) {
+          const dropdown = menu.querySelector('.action-menu-dropdown');
+          if (dropdown) {
+            const rect = btn.getBoundingClientRect();
+            dropdown.style.position = 'fixed';
+            dropdown.style.right = 'auto';
+            dropdown.style.top = `${Math.min(rect.bottom + 6, window.innerHeight - 320)}px`;
+            dropdown.style.left = `${Math.max(8, rect.right - 220)}px`;
+          }
+          menu.classList.add('open');
+        }
       });
     });
     document.addEventListener('click', () => {

@@ -37,7 +37,12 @@ router.get('/', async (req, res) => {
   const accessAllowed = hasXuiAccess(reseller);
   const allowedMobileEngines = xuiAccounts.getAllowedMobileProfiles(reseller)
     .filter((profile) => profile === 'xray' || profile === 'v2ray');
-  const panelMobileProfileSlots = xuiAccounts.getPanelMobileProfileSlots(panelId);
+  let panelMobileProfileSlots = [];
+  try {
+    panelMobileProfileSlots = xuiAccounts.getPanelMobileProfileSlots(panelId);
+  } catch (error) {
+    panelMobileProfileSlots = [];
+  }
   const mobileEngines = panelMobileProfileSlots
     .filter((slot) => mobileProfileStore.isConfigured(slot))
     .map((slot) => mobileProfileStore.engineForSlot(slot))
@@ -46,9 +51,14 @@ router.get('/', async (req, res) => {
   const accounts = xuiAccounts.listAccounts(reseller.id);
   let inbounds = [];
   let vlessInbounds = [];
-  let connectionError = (accessAllowed || accounts.length > 0)
-    ? xuiAccounts.getConfigurationError(panelId)
-    : null;
+  let connectionError = null;
+  if (accessAllowed || accounts.length > 0) {
+    try {
+      connectionError = xuiAccounts.getConfigurationError(panelId);
+    } catch (error) {
+      connectionError = error.message;
+    }
+  }
   let syncWarning = null;
   let onlineXuiEmails = new Set();
   if ((accessAllowed || accounts.length > 0) && !connectionError) {
