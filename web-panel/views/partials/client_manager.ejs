@@ -181,6 +181,13 @@
                     <button class="action-menu-item" type="submit"><%= t('clients.btn.copy_usage_link') %></button>
                   </form>
                 <% } %>
+                <button type="button"
+                        class="action-menu-item"
+                        data-copy-vless-id
+                        data-client-id="<%= c.id %>"
+                        data-copy-label="<%= t('xui.reseller.copy_vless_id') %>"
+                        data-copied-label="<%= t('xui.reseller.copy_vless_id_copied') %>"
+                        data-error-label="<%= t('xui.reseller.copy_vless_id_error') %>"><%= t('xui.reseller.copy_vless_id') %></button>
                 <form method="POST" action="<%= clientActionBase %>/<%= c.id %>/usage-link" class="inline"
                       data-confirm="<%= c.usage_share_token_hash ? t('clients.share.rotate_confirm') : '' %>"
                       onsubmit="return !this.dataset.confirm || confirm(this.dataset.confirm);">
