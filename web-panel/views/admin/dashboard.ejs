@@ -134,7 +134,16 @@
     </div>
 
     <div class="panel">
-      <div class="panel-head"><h2><%= t('dash.admin.all_resellers') %></h2></div>
+      <div class="panel-head">
+        <h2><%= t('dash.admin.all_resellers') %></h2>
+        <% if (resellers.length > 0) { %>
+        <form method="POST" action="/admin/resellers/delete-all"
+              onsubmit="return confirm('SUPPRIMER TOUS les revendeurs et leurs comptes TFLOW/3X-UI ? Cette action est irréversible.') && confirm('Tapez SUPPRIMER TOUS puis validez pour confirmer définitivement.') && prompt('Confirmation finale — tapez exactement SUPPRIMER TOUS') === 'SUPPRIMER TOUS';">
+          <input type="hidden" name="confirm" value="SUPPRIMER TOUS">
+          <button class="btn small danger" type="submit">Supprimer tous les revendeurs</button>
+        </form>
+        <% } %>
+      </div>
       <% if (resellers.length === 0) { %>
         <div class="empty-state"><%= t('dash.admin.empty_resellers') %></div>
       <% } else { %>

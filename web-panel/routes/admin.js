@@ -409,6 +409,63 @@ router.post('/resellers/:id/delete', async (req, res) => {
   }
 });
 
+router.post('/resellers/delete-all', async (req, res) => {
+  if (String(req.body.confirm || '').trim() !== 'SUPPRIMER TOUS') {
+    return res.redirect('/admin?error=' + encodeURIComponent('Confirmation globale incorrecte.'));
+  }
+
+  try {
+    const resellers = db.prepare('SELECT * FROM resellers').all();
+    if (!resellers.length) {
+      return res.redirect('/admin?success=' + encodeURIComponent('Il ne reste aucun revendeur à supprimer.'));
+    }
+
+    const panelIds = new Set();
+    for (const reseller of resellers) {
+      const xuiCount = db.prepare(
+        'SELECT COUNT(*) AS count FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
+      ).get(reseller.id).count;
+      if (xuiCount > 0) panelIds.add(xuiAccounts.getPanelId(reseller));
+    }
+
+    for (const panelId of panelIds) {
+      if (!xuiAccounts.isConfigured(panelId)) {
+        throw new Error(`Le panel 3X-UI "${panelId}" n’est pas utilisable: ${xuiAccounts.getConfigurationError(panelId)}`);
+      }
+    }
+
+    let deletedResellers = 0;
+    let deletedXuiAccounts = 0;
+    for (const reseller of resellers) {
+      const sshClients = db.prepare(
+        'SELECT id FROM clients WHERE reseller_id = ? AND deleted = 0'
+      ).all(reseller.id);
+      for (const client of sshClients) {
+        clientsLib.deleteClient(client.id, actorFrom(req));
+      }
+
+      const xuiCount = db.prepare(
+        'SELECT COUNT(*) AS count FROM xui_clients WHERE reseller_id = ? AND deleted = 0'
+      ).get(reseller.id).count;
+      if (xuiCount > 0) {
+        await xuiAccounts.deleteAllForReseller(reseller.id);
+        deletedXuiAccounts += xuiCount;
+      }
+
+      db.prepare('DELETE FROM resellers WHERE id = ?').run(reseller.id);
+      audit.log('admin', req.session.username, 'reseller_delete_all',
+        `Suppression globale du revendeur "${reseller.username}"`, reseller.id);
+      deletedResellers += 1;
+    }
+
+    res.redirect('/admin?success=' + encodeURIComponent(
+      `${deletedResellers} revendeur(s) supprimé(s); ${deletedXuiAccounts} compte(s) 3X-UI supprimé(s).`
+    ));
+  } catch (error) {
+    res.redirect('/admin?error=' + encodeURIComponent(error.message));
+  }
+});
+
 router.post('/change-password', (req, res) => {
   try {
     const { new_password } = req.body;
