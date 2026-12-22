@@ -59,6 +59,9 @@ router.get('/', async (req, res) => {
       connectionError = error.message;
     }
   }
+  if (connectionError && !xuiAccounts.listPanels().some((panel) => panel.id === panelId)) {
+    connectionError = `Le panel 3X-UI "${panelId}" n’est plus déclaré. L’administrateur doit reconfigurer ce panel.`;
+  }
   let syncWarning = null;
   let onlineXuiEmails = new Set();
   if ((accessAllowed || accounts.length > 0) && !connectionError) {

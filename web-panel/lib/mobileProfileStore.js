@@ -430,19 +430,23 @@ function saveTemplate(template, slotValue = template && template.Engine) {
 }
 
 function isConfigured(slotValue) {
-  const db = require('../db/database');
-  const slot = slotValue == null ? null : normalizeSlot(slotValue);
-  if (slotValue != null && !slot) throw new Error('Emplacement de profil mobile invalide.');
-  if (slot) {
-    return !!getTemplate(slot);
+  try {
+    const db = require('../db/database');
+    const slot = slotValue == null ? null : normalizeSlot(slotValue);
+    if (slotValue != null && !slot) throw new Error('Emplacement de profil mobile invalide.');
+    if (slot) {
+      return !!getTemplate(slot);
+    }
+    return !!db.prepare(
+      `SELECT 1 FROM panel_settings
+       WHERE key IN (?, ?, ?, ?, ?, ?)
+         OR key GLOB 'mobile_profile_xray[0-9]*_v1'
+         OR key GLOB 'mobile_profile_v2ray[0-9]*_v1'
+       LIMIT 1`
+    ).get(LEGACY_SETTING_KEY, ...Object.values(SETTING_KEYS));
+  } catch {
+    return false;
   }
-  return !!db.prepare(
-    `SELECT 1 FROM panel_settings
-     WHERE key IN (?, ?, ?, ?, ?, ?)
-       OR key GLOB 'mobile_profile_xray[0-9]*_v1'
-       OR key GLOB 'mobile_profile_v2ray[0-9]*_v1'
-     LIMIT 1`
-  ).get(LEGACY_SETTING_KEY, ...Object.values(SETTING_KEYS));
 }
 
 function isStorageKeyConfigured() {
