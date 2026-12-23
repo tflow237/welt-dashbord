@@ -185,11 +185,11 @@ function assertCanCreateClient(reseller, { quotaGb, protocols, maxConnections, t
   }
 
   const stats = getResellerStats(reseller);
-  const excludedXuiAccount = excludeXuiAccountId
+  const accountToExclude = excludeXuiAccountId
     ? db.prepare('SELECT id FROM xui_clients WHERE id = ? AND reseller_id = ? AND deleted = 0')
       .get(excludeXuiAccountId, reseller.id)
     : null;
-  if (stats.activeClientCount - (excludedXuiAccount ? 1 : 0) >= reseller.max_users) {
+  if (stats.activeClientCount - (accountToExclude ? 1 : 0) >= reseller.max_users) {
     throw new Error(`Limite atteinte : votre compte permet au maximum ${reseller.max_users} utilisateur(s) actif(s).`);
   }
 
@@ -218,8 +218,8 @@ function assertCanCreateClient(reseller, { quotaGb, protocols, maxConnections, t
     throw new Error('Votre compte a un quota de data limité : vous devez fixer un quota précis pour ce client (pas "illimité").');
   }
 
-  const excludedQuota = excludedXuiAccount
-    ? (db.prepare('SELECT quota_gb FROM xui_clients WHERE id = ?').get(excludeXuiAccount.id).quota_gb || 0)
+  const excludedQuota = accountToExclude
+    ? (db.prepare('SELECT quota_gb FROM xui_clients WHERE id = ?').get(accountToExclude.id).quota_gb || 0)
     : 0;
   const projected = stats.totalCommittedGb - excludedQuota + quotaGb;
   if (projected > reseller.data_quota_gb) {

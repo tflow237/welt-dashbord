@@ -121,6 +121,32 @@
       </div>
     </div>
 
+    <% if (!connectionError && managedAccounts.length) { %>
+    <div class="panel">
+      <div class="panel-head"><h2>Comptes VLESS du panel</h2></div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Compte</th><th>Revendeur</th><th>État</th><th>En ligne</th><th>Consommé</th><th>Quota</th><th>Expiration</th></tr>
+          </thead>
+          <tbody>
+            <% managedAccounts.forEach((account) => { %>
+              <tr>
+                <td class="mono"><%= account.email %></td>
+                <td><%= account.reseller_username || '—' %></td>
+                <td><%= account.status %></td>
+                <td><span class="pill <%= account.online ? 'active' : 'locked_manual' %>"><%= account.online ? 'En ligne' : 'Hors ligne' %></span></td>
+                <td class="mono"><%= fmtData(Number(account.usage_gb) || 0) %></td>
+                <td class="mono"><%= account.quota_gb == null ? 'Illimité' : fmtData(account.quota_gb) %></td>
+                <td class="mono"><%= account.expiry_date || 'Jamais' %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <% } %>
+
     <% if (!connectionError) { %>
     <div class="panel">
       <div class="panel-head"><h2>Importer les revendeurs depuis 3x-ui</h2></div>

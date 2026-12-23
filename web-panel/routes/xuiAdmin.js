@@ -78,6 +78,8 @@ router.get('/', async (req, res) => {
   }
   let syncWarning = null;
   let onlineClientCount = 0;
+  let managedAccounts = [];
+  let onlineEmails = new Set();
   if (!connectionError) {
     try {
       const rows = await xuiAccounts.listInbounds(panelId);
@@ -107,7 +109,7 @@ router.get('/', async (req, res) => {
       }
     }
     try {
-      const onlineEmails = await xuiAccounts.getOnlineEmails(panelId);
+      onlineEmails = await xuiAccounts.getOnlineEmails(panelId);
       const managedEmails = db.prepare(
         'SELECT LOWER(email) AS email FROM xui_clients WHERE panel_id = ? AND deleted = 0'
       ).all(panelId).map((row) => row.email);
@@ -116,11 +118,23 @@ router.get('/', async (req, res) => {
       syncWarning = syncWarning || error.message;
     }
   }
+  managedAccounts = db.prepare(`
+    SELECT x.id, x.email, x.quota_gb, x.usage_gb, x.status, x.expiry_date,
+           r.username AS reseller_username
+    FROM xui_clients x
+    LEFT JOIN resellers r ON r.id = x.reseller_id
+    WHERE x.panel_id = ? AND x.deleted = 0
+    ORDER BY x.created_at DESC
+  `).all(panelId).map((account) => ({
+    ...account,
+    online: onlineEmails.has(String(account.email).toLowerCase())
+  }));
 
   res.render('admin/xui', {
     inbounds,
     panelMobileProfileSlots,
     onlineClientCount,
+    managedAccounts,
     managedClientCount: db.prepare('SELECT COUNT(*) AS count FROM xui_clients WHERE panel_id = ? AND deleted = 0')
       .get(panelId).count,
     panelOptions,
