@@ -15,6 +15,7 @@ require('./db/database'); // bootstraps schema + default admin
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 const resellerRoutes = require('./routes/reseller');
+const resellerBotRoutes = require('./routes/resellerBot');
 const xuiAdminRoutes = require('./routes/xuiAdmin');
 const xuiResellerRoutes = require('./routes/xuiReseller');
 const { runEnforcement } = require('./cron/enforcement');
@@ -25,6 +26,7 @@ const mobileRoutes = require('./routes/mobile');
 const publicUsageRoutes = require('./routes/publicUsage');
 const mobileLive = require('./lib/mobileLive');
 const mobileGatewayAuth = require('./lib/mobileGatewayAuth');
+const resellerBots = require('./lib/resellerBots');
 const { WebSocketServer } = require('ws');
 
 const app = express();
@@ -104,10 +106,12 @@ app.get('/about', (req, res) => res.render('about'));
 app.use(authRoutes);
 app.use('/admin', adminRoutes);
 app.use('/reseller', resellerRoutes);
+app.use('/reseller', resellerBotRoutes.router);
 app.use('/admin/xui', xuiAdminRoutes);
 app.use('/reseller/xui', xuiResellerRoutes);
 app.use(publicUsageRoutes);
 app.use('/api/mobile', mobileRoutes.router);
+app.use('/api', resellerBotRoutes.apiRouter);
 
 app.use((req, res) => res.status(404).send('Page introuvable.'));
 
@@ -133,6 +137,7 @@ function attachMobileWebSockets(server) {
 
 // Run enforcement once at boot, then every 2 minutes.
 try { runEnforcement(); } catch (e) { console.error('Enforcement error (boot):', e.message); }
+resellerBots.startAll();
 cron.schedule('*/2 * * * *', () => {
   try { runEnforcement(); } catch (e) { console.error('Enforcement error:', e.message); }
 });

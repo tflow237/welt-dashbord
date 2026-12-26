@@ -241,6 +241,20 @@ CREATE TABLE IF NOT EXISTS xui_clients (
 
 `);
 
+db.exec(`
+CREATE TABLE IF NOT EXISTS reseller_bot_settings (
+  reseller_id INTEGER PRIMARY KEY REFERENCES resellers(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  bot_token TEXT NOT NULL DEFAULT '',
+  admin_chat_ids TEXT NOT NULL DEFAULT '',
+  telegram_api_server TEXT NOT NULL DEFAULT 'https://api.telegram.org',
+  language TEXT NOT NULL DEFAULT 'fr',
+  api_enabled INTEGER NOT NULL DEFAULT 0,
+  api_key TEXT NOT NULL DEFAULT '',
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+`);
+
 try {
   db.exec("ALTER TABLE xui_clients ADD COLUMN panel_id TEXT NOT NULL DEFAULT 'default'");
 } catch (e) {

@@ -1,0 +1,81 @@
+<%- include('../partials/head', { title: 'Telegram Bot — TFLOW' }) %>
+<div class="shell">
+<%- include('../partials/sidebar', { role: 'reseller' }) %>
+<div class="main">
+  <div class="topbar">
+    <div class="topbar-title">Telegram Bot</div>
+  </div>
+  <div class="content">
+  <div class="page-header">
+    <div>
+      <h1>Telegram Bot</h1>
+      <p class="muted">Configuration et accès API dédiés à votre compte revendeur.</p>
+    </div>
+  </div>
+
+  <% if (error) { %><div class="alert error"><%= error %></div><% } %>
+  <% if (success) { %><div class="alert success"><%= success %></div><% } %>
+
+  <div class="grid-2">
+    <form method="POST" action="/reseller/bot" class="panel">
+      <div class="panel-head">
+        <div><h2>Connexion Telegram</h2><div class="panel-sub">Seuls les chats autorisés peuvent piloter le bot.</div></div>
+      </div>
+      <label for="enabled">Activer le bot</label>
+      <select id="enabled" name="enabled">
+        <option value="0" <%= settings.enabled ? '' : 'selected' %>>Non</option>
+        <option value="1" <%= settings.enabled ? 'selected' : '' %>>Oui</option>
+      </select>
+      <label for="bot-token">Telegram Bot Token</label>
+      <input id="bot-token" type="password" name="bot_token" value="" placeholder="<%= settings.bot_token ? 'Token configuré — laisser vide pour conserver' : '123456789:...' %>" autocomplete="off">
+      <label for="chat-ids">Chat ID administrateur</label>
+      <input id="chat-ids" name="admin_chat_ids" value="<%= settings.admin_chat_ids %>" placeholder="123456789, -100123456789" required>
+      <p class="muted">Plusieurs identifiants peuvent être séparés par des virgules.</p>
+      <label for="api-server">Telegram API Server</label>
+      <input id="api-server" name="telegram_api_server" value="<%= settings.telegram_api_server || 'https://api.telegram.org' %>">
+      <p class="muted">Laisser vide utilise <code>https://api.telegram.org</code>. Un serveur personnalisé doit être HTTPS et public.</p>
+      <label for="language">Langue</label>
+      <select id="language" name="language">
+        <option value="fr" <%= settings.language === 'en' ? '' : 'selected' %>>Français</option>
+        <option value="en" <%= settings.language === 'en' ? 'selected' : '' %>>English</option>
+      </select>
+
+      <hr class="section-divider">
+      <div class="panel-head"><div><h2>API externe</h2><div class="panel-sub">Autorisez uniquement les intégrations dont vous avez besoin.</div></div></div>
+      <label for="api-enabled">Activer l’API</label>
+      <select id="api-enabled" name="api_enabled">
+        <option value="0" <%= settings.api_enabled ? '' : 'selected' %>>Non</option>
+        <option value="1" <%= settings.api_enabled ? 'selected' : '' %>>Oui</option>
+      </select>
+      <label for="api-key">Clé API</label>
+      <input id="api-key" type="password" name="api_key" value="<%= settings.api_key %>" autocomplete="off">
+      <div class="actions"><button class="btn" type="submit">Enregistrer la configuration</button></div>
+    </form>
+
+    <div>
+      <section class="panel">
+        <div class="panel-head"><div><h2>Menu Telegram</h2><div class="panel-sub">Interface à boutons disponible depuis /start.</div></div></div>
+        <div class="grid-2">
+          <div class="stat-card"><div class="stat-label">Mes comptes</div><div class="muted">Consultation limitée à ce revendeur</div></div>
+          <div class="stat-card"><div class="stat-label">Créer</div><div class="muted">Assistant guidé par commandes</div></div>
+          <div class="stat-card"><div class="stat-label">Actions</div><div class="muted">Vérification propriétaire avant toute mutation</div></div>
+          <div class="stat-card"><div class="stat-label">Sécurité</div><div class="muted">Chats autorisés et API durcie</div></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><h2>Clé API</h2><div class="panel-sub">La nouvelle clé remplace l’ancienne.</div></div></div>
+        <form method="POST" action="/reseller/bot/generate-api-key">
+          <button class="btn subtle" type="submit">Générer une nouvelle clé</button>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><h2>Endpoint</h2><div class="panel-sub">Les données retournées sont filtrées pour ce revendeur.</div></div></div>
+        <code>GET /api/reseller-bot/accounts</code>
+        <p class="muted"><code>X-API-Key: CLE_API</code> ou <code>Authorization: Bearer CLE_API</code></p>
+        <p class="muted">Aucun secret 3X-UI, token Telegram ou mot de passe de compte n’est renvoyé.</p>
+      </section>
+    </div>
+  </div>
+  </div>
+</div>
+</div>
