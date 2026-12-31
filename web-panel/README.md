@@ -131,13 +131,16 @@ TFLOW generates the VLESS UUID automatically. The admin-only
 tunnel page remains for managing inbound configuration. Each client is assigned
 to exactly one inbound, as required by 3x-ui v2.9.3's client API. Each account
 is tied to one reseller in TFLOW; other resellers cannot access it. Quotas are
-entered as whole GB; TFLOW converts them to the byte values
-expected by 3x-ui and repairs tracked accounts created by older TFLOW versions
-with the previous unit mismatch. Usage is sampled from the 3x-ui API,
-using the native inbound client and traffic endpoints, accumulated across
-traffic-counter resets, included in reseller quota
-calculations, and checked by the existing two-minute enforcement cycle. Admins
-can also enable or disable inbounds without editing their protocol settings.
+entered as whole GB in TFLOW and converted to the byte values expected by
+3x-ui. For linked accounts, the quota configured in 3x-ui is the source of
+truth and synchronizes to TFLOW by matching the account email (case-insensitive)
+within that account's panel. Usage is the current sum of the XUI up/down
+counters and is reflected in TFLOW on the existing two-minute XUI enforcement
+cycle. Admins can compare and force synchronization from the reseller import
+preview. Accounts must first be imported and linked to a TFLOW reseller. Since
+XUI is authoritative, a reset of its traffic counters can also lower the usage
+displayed and enforced in TFLOW. Admins can also enable or disable inbounds
+without editing their protocol settings.
 Clients created directly in 3x-ui can be assigned from **Tunnels 3x-ui** using
 the admin's comment-group preview and explicit import confirmation. The comment
 is used to group clients and as the default reseller name; admins can choose a
@@ -353,6 +356,13 @@ novaxpanel uninstall        # clean uninstall (service, Nginx, cert, data)
 `novaxpanel uninstall` never touches the terminal panel (`menu`) or your
 SSH/ZiVPN accounts — only the web panel itself is removed, with confirmation
 at each destructive step.
+
+To install this XUI quota synchronization on an existing VPS, run
+`novaxpanel update` as root. It updates the checkout, installs dependencies,
+and restarts the service. No new environment variable or database migration is
+required. After the update, open **Tunnels 3x-ui**, select the panel, and click
+**Synchroniser maintenant**; linked XUI client quotas will also be reconciled
+automatically every two minutes.
 
 Backups contain TFLOW's `.env` and panel database (including reseller and XUI
 ownership records). They do **not** contain the separate 3x-ui database or

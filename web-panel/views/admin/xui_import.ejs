@@ -31,6 +31,46 @@
     <% } %>
 
     <section class="panel">
+      <div class="panel-head"><h2>Écarts entre TFLOW et 3x-ui</h2></div>
+      <p class="muted">
+        <%= syncPreview.matchedCount %> compte(s) TFLOW associé(s) à un compte XUI par e-mail sur ce panel.
+        Écarts détectés : <b><%= syncPreview.quotaMismatchCount %></b> quota(s),
+        <b><%= syncPreview.usageMismatchCount %></b> consommation(s).
+        Compte(s) absent(s) de XUI : <b><%= syncPreview.missingCount %></b>;
+        consommation(s) XUI indisponible(s) : <b><%= syncPreview.usageUnavailableCount %></b>.
+      </p>
+      <p class="muted">L’alignement reprend le quota et la consommation actuellement affichés dans 3x-ui. Il peut diminuer la consommation TFLOW si le compteur XUI a été remis à zéro.</p>
+      <% if (syncPreview.differences.length) { %>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th>Compte</th><th>Revendeur TFLOW</th><th>Quota TFLOW / XUI</th><th>Consommation TFLOW / XUI</th></tr>
+            </thead>
+            <tbody>
+              <% syncPreview.differences.forEach((account) => { %>
+                <tr>
+                  <td class="mono"><%= account.email %></td>
+                  <td><%= account.reseller_username || '—' %></td>
+                  <td class="mono"><%= account.quota_gb == null ? 'Illimité' : fmtData(account.quota_gb) %> / <%= account.quotaGb == null ? 'Illimité' : fmtData(account.quotaGb) %></td>
+                  <td class="mono"><%= fmtData(Number(account.usage_gb) || 0) %> / <%= account.usageGb == null ? 'indisponible' : fmtData(account.usageGb) %></td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      <% } else { %>
+        <div class="empty-state">Aucun écart détecté parmi les comptes associés avec des compteurs XUI valides.</div>
+      <% } %>
+      <form method="POST" action="/admin/xui/import-preview/sync"
+            onsubmit="return confirm('Remplacer les quotas et consommations TFLOW par les valeurs actuelles de 3x-ui pour les comptes associés de ce panel ? La consommation TFLOW peut diminuer.');">
+        <input type="hidden" name="panelId" value="<%= panelId %>">
+        <button class="btn" type="submit" <%= syncPreview.matchedCount ? '' : 'disabled' %>>
+          Mettre à jour TFLOW depuis 3x-ui
+        </button>
+      </form>
+    </section>
+
+    <section class="panel">
       <div class="panel-head"><h2>Groupes détectés (<%= groups.length %>)</h2></div>
       <% if (!groups.length) { %>
         <div class="empty-state">Aucun client VLESS avec commentaire n’a été trouvé.</div>
@@ -70,6 +110,12 @@
                               <%= client.quotaGb == null ? 'Illimité' : fmtData(client.quotaGb) %> —
                               <%= client.expiryDate || 'Sans expiration' %> —
                               <%= client.state %>
+                              <% if (client.isTracked) { %>
+                                <br><span class="quota-text">TFLOW : quota <%= client.tflowQuotaGb == null ? 'Illimité' : fmtData(client.tflowQuotaGb) %>, consommé <%= fmtData(client.tflowUsageGb) %> Go ; 3x-ui : consommé <%= client.usageGb == null ? 'indisponible' : fmtData(client.usageGb) + ' Go' %>.</span>
+                                <% if (client.quotaMismatch || client.usageMismatch) { %>
+                                  <span class="pill locked_expired">Écart détecté</span>
+                                <% } %>
+                              <% } %>
                             </li>
                           <% }) %>
                         </ul>

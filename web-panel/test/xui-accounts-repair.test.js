@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-test('usage refresh repairs legacy XUI quotas and restores accounts locked only by the unit bug', async (t) => {
+test('usage refresh synchronizes XUI quotas and consumption and repairs legacy quota units', async (t) => {
   const modulePaths = [
     '../db/database',
     '../config',
@@ -25,6 +25,7 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
   };
   const writes = [];
   const remoteUpdates = [];
+  let remoteTotalBytes = 1024 ** 3;
   const dbPath = modulePaths[0];
   const configPath = modulePaths[1];
   const auditPath = modulePaths[2];
@@ -36,7 +37,7 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
     loaded: true,
     exports: {
       prepare: (sql) => ({
-        get: () => null,
+        get: () => sql.includes('FROM resellers') ? { status: 'active' } : null,
         all: () => sql.includes('FROM xui_clients') ? [account] : [],
         run: (...args) => writes.push({ sql, args })
       }),
@@ -78,14 +79,14 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
             clients: [{
               email: account.email,
               id: 'legacy-uuid',
-              totalGB: 5,
+              totalGB: remoteTotalBytes,
               enable: false
             }]
           }),
           clientStats: [{
             email: account.email,
             uuid: 'legacy-uuid',
-            total: 5,
+            total: remoteTotalBytes,
             enable: false,
             up: 1024,
             down: 2048
@@ -103,7 +104,7 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
             clients: [{
               email: account.email,
               id: 'legacy-uuid',
-              totalGB: 5,
+              totalGB: remoteTotalBytes,
               enable: false
             }]
           })
@@ -129,15 +130,32 @@ test('usage refresh repairs legacy XUI quotas and restores accounts locked only 
     }
   });
 
-  await xuiAccounts.refreshUsage({ force: true });
+  const syncedQuotaCount = await xuiAccounts.refreshUsage({ force: true });
 
+  assert.deepEqual(syncedQuotaCount, { syncedQuotaCount: 1, syncedUsageCount: 1 });
   assert.deepEqual(remoteUpdates, [{
+    email: account.email,
+    id: 'legacy-uuid',
+    totalGB: 1024 ** 3,
+    enable: true
+  }]);
+  assert.ok(writes.some(({ sql, args }) =>
+    typeof sql === 'string' && sql.includes('SET quota_gb = ?, status = ?') && args[0] === 1));
+  assert.ok(writes.some(({ sql, args }) =>
+    typeof sql === 'string' && sql.includes('SET usage_gb = ?') && args[3] === 'active'));
+  assert.ok(writes.some(({ audit }) => audit && audit[2] === 'xui_quota_sync'));
+
+  account.quota_gb = 5;
+  account.status = 'locked_expired';
+  remoteTotalBytes = 5;
+  const repairedQuotaCount = await xuiAccounts.refreshUsage({ force: true });
+
+  assert.deepEqual(repairedQuotaCount, { syncedQuotaCount: 1, syncedUsageCount: 1 });
+  assert.deepEqual(remoteUpdates[1], {
     email: account.email,
     id: 'legacy-uuid',
     totalGB: 5 * (1024 ** 3),
     enable: true
-  }]);
-  assert.ok(writes.some(({ sql, args }) =>
-    typeof sql === 'string' && sql.includes('SET usage_gb = ?') && args[3] === 'active'));
+  });
   assert.ok(writes.some(({ audit }) => audit && audit[2] === 'xui_quota_unit_repair'));
 });

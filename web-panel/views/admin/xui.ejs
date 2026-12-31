@@ -121,6 +121,19 @@
       </div>
     </div>
 
+    <% if (!connectionError) { %>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Synchronisation avec 3x-ui</h2>
+        <form method="POST" action="/admin/xui/sync">
+          <input type="hidden" name="panelId" value="<%= panelId %>">
+          <button class="btn small" type="submit">Synchroniser maintenant</button>
+        </form>
+      </div>
+      <p class="muted">Quota et consommation de 3x-ui sont la référence pour les comptes déjà associés (e-mail identique, sans tenir compte des majuscules) sur ce panel. La synchronisation automatique s’exécute toutes les 2 minutes. Une remise à zéro du compteur dans 3x-ui peut donc aussi faire baisser la consommation affichée dans TFLOW.</p>
+    </div>
+    <% } %>
+
     <% if (!connectionError && managedAccounts.length) { %>
     <div class="panel">
       <div class="panel-head"><h2>Comptes VLESS du panel</h2></div>

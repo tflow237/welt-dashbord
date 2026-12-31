@@ -4,6 +4,7 @@ const {
   BYTES_PER_GB,
   parseQuotaGb,
   quotaGbToBytes,
+  quotaBytesToGb,
   needsQuotaUnitRepair
 } = require('../lib/xuiValues');
 
@@ -11,6 +12,13 @@ test('XUI quotas are stored as bytes by 3x-ui and parsed as whole GB in TFLOW', 
   assert.equal(parseQuotaGb('5'), 5);
   assert.equal(quotaGbToBytes(5), 5 * BYTES_PER_GB);
   assert.equal(quotaGbToBytes(null), 0);
+});
+
+test('XUI quota bytes convert to TFLOW GB, with zero representing unlimited', () => {
+  assert.equal(quotaBytesToGb(BYTES_PER_GB), 1);
+  assert.equal(quotaBytesToGb(0), null);
+  assert.throws(() => quotaBytesToGb(-1), /Quota invalide/);
+  assert.throws(() => quotaBytesToGb(1.5), /Quota invalide/);
 });
 
 test('XUI quota conversion rejects values outside the safe integer range', () => {

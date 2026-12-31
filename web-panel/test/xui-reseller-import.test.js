@@ -32,8 +32,22 @@ const db = {
     if (query.includes('SELECT key, value FROM panel_settings')) {
       return { all: () => [] };
     }
-    if (query.includes('SELECT email, reseller_id FROM xui_clients')) {
-      return { all: () => clientRows.filter((row) => !row.deleted).map(({ email, reseller_id }) => ({ email, reseller_id })) };
+    if (query.includes('SELECT email, reseller_id, quota_gb, usage_gb')) {
+      return {
+        all: () => clientRows.filter((row) => !row.deleted)
+          .map(({ email, reseller_id, quota_gb, usage_gb }) => ({ email, reseller_id, quota_gb, usage_gb }))
+      };
+    }
+    if (query.includes('FROM xui_clients x') && query.includes('LEFT JOIN resellers')) {
+      return {
+        all: () => clientRows.filter((row) => !row.deleted).map((row) => ({
+          email: row.email,
+          reseller_id: row.reseller_id,
+          quota_gb: row.quota_gb,
+          usage_gb: row.usage_gb,
+          reseller_username: resellerRows.find((reseller) => reseller.id === row.reseller_id)?.username || null
+        }))
+      };
     }
     if (query.includes('SELECT id, username, protocols, mobile_profiles_json')) {
       return { all: () => resellerRows };
@@ -151,6 +165,56 @@ test('import preview groups VLESS clients by exact comment and ignores blank com
   assert.equal(padded.clients.length, 1);
   assert.equal(padded.canImport, false);
   assert.match(padded.errors.join(' '), /commencer ou finir par un espace/);
+});
+
+test('panel synchronization preview detects linked quota and usage differences by email', async () => {
+  const resellerCount = resellerRows.length;
+  const clientCount = clientRows.length;
+  resellerRows.push({
+    id: 901,
+    username: 'SyncOwner',
+    protocols: '["xui"]',
+    mobile_profiles_json: '["xray"]',
+    data_quota_gb: 10,
+    max_users: 10,
+    xui_panel_id: 'default'
+  });
+  clientRows.push({
+    id: 901,
+    reseller_id: 901,
+    panel_id: 'default',
+    email: 'SYNC-CLIENT',
+    quota_gb: 5,
+    usage_gb: 0,
+    deleted: 0
+  });
+  api.listClients = async () => [{
+    email: 'sync-client',
+    totalGB: 1024 ** 3,
+    traffic: { up: 1024 ** 3, down: 1024 ** 3 }
+  }];
+
+  try {
+    const preview = await xuiAccounts.getPanelSyncPreview('default');
+    assert.equal(preview.matchedCount, 1);
+    assert.equal(preview.quotaMismatchCount, 1);
+    assert.equal(preview.usageMismatchCount, 1);
+    assert.deepEqual(preview.differences[0], {
+      email: 'SYNC-CLIENT',
+      reseller_id: 901,
+      quota_gb: 5,
+      usage_gb: 0,
+      reseller_username: 'SyncOwner',
+      remoteFound: true,
+      quotaGb: 1,
+      usageGb: 2,
+      quotaMismatch: true,
+      usageMismatch: true
+    });
+  } finally {
+    resellerRows.length = resellerCount;
+    clientRows.length = clientCount;
+  }
 });
 
 test('import preview blocks clients assigned to invalid or disabled inbounds', async () => {

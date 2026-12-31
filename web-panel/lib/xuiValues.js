@@ -21,6 +21,14 @@ function quotaGbToBytes(quotaGb) {
   return quotaGb * BYTES_PER_GB;
 }
 
+function quotaBytesToGb(quotaBytes) {
+  const bytes = Number(quotaBytes);
+  if (!Number.isSafeInteger(bytes) || bytes < 0) {
+    throw new Error('Quota invalide reçu de 3x-ui.');
+  }
+  return bytes === 0 ? null : bytes / BYTES_PER_GB;
+}
+
 function needsQuotaUnitRepair(remoteQuota, localQuotaGb) {
   return Number.isSafeInteger(localQuotaGb) && localQuotaGb > 0 &&
     Number(remoteQuota) === localQuotaGb;
@@ -30,5 +38,6 @@ module.exports = {
   BYTES_PER_GB,
   parseQuotaGb,
   quotaGbToBytes,
+  quotaBytesToGb,
   needsQuotaUnitRepair
 };

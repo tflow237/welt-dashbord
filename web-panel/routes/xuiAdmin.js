@@ -160,6 +160,7 @@ router.get('/', async (req, res) => {
 
 router.get('/import-preview', async (req, res) => {
   let groups = [];
+  let syncPreview = null;
   let error = req.query.error || null;
   const panelOptions = xuiAccounts.listPanels();
   const defaultPanelId = panelOptions.find((panel) => panel.id === 'default')?.id
@@ -168,6 +169,7 @@ router.get('/import-preview', async (req, res) => {
   try {
     panelId = getPanelId(req.query.panelId || defaultPanelId);
     groups = await xuiAccounts.getResellerImportPreview(panelId);
+    syncPreview = await xuiAccounts.getPanelSyncPreview(panelId);
   } catch (previewError) {
     error = previewError.message;
     panelId = defaultPanelId;
@@ -175,11 +177,42 @@ router.get('/import-preview', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.render('admin/xui_import', {
     groups,
+    syncPreview: syncPreview || {
+      accounts: [],
+      differences: [],
+      matchedCount: 0,
+      missingCount: 0,
+      usageUnavailableCount: 0,
+      quotaMismatchCount: 0,
+      usageMismatchCount: 0
+    },
     panelOptions,
     panelId,
     error,
     success: req.query.success || null
   });
+});
+
+router.post('/import-preview/sync', async (req, res) => {
+  let panelId;
+  try {
+    panelId = getPanelId(req.body.panelId);
+    const result = await xuiAccounts.refreshUsage({ force: true, panelId });
+    audit.log(
+      'admin',
+      req.session.username,
+      'xui_reseller_accounts_sync',
+      `Synchronisation forcée des quotas et consommations du panel "${panelId}" : ${result.syncedQuotaCount} quota(s), ${result.syncedUsageCount} consommation(s)`,
+      null
+    );
+    const message = `${result.syncedQuotaCount} quota(s) et ${result.syncedUsageCount} consommation(s) aligné(s) sur 3x-ui.`;
+    res.redirect('/admin/xui/import-preview?panelId=' + encodeURIComponent(panelId) + '&success=' + encodeURIComponent(message));
+  } catch (error) {
+    const panelQuery = panelId || req.body.panelId
+      ? 'panelId=' + encodeURIComponent(panelId || req.body.panelId) + '&'
+      : '';
+    res.redirect(`/admin/xui/import-preview?${panelQuery}error=` + encodeURIComponent(error.message));
+  }
 });
 
 router.post('/import-resellers', async (req, res) => {
@@ -383,6 +416,30 @@ router.post('/settings', async (req, res) => {
     } else {
       redirectXuiPage(req, res, 'error', error.message, selectedPanelId || req.body.panelId);
     }
+  }
+});
+
+router.post('/sync', async (req, res) => {
+  let panelId;
+  try {
+    panelId = getPanelId(req.body.panelId);
+    const result = await xuiAccounts.refreshUsage({ force: true, panelId });
+    audit.log(
+      'admin',
+      req.session.username,
+      'xui_quota_sync_now',
+      `Synchronisation forcée des quotas du panel "${panelId}" : ${result.syncedQuotaCount} compte(s) mis à jour`,
+      null
+    );
+    redirectXuiPage(
+      req,
+      res,
+      'success',
+      `${result.syncedQuotaCount} quota(s) TFLOW synchronisé(s) depuis 3x-ui.`,
+      panelId
+    );
+  } catch (error) {
+    redirectXuiPage(req, res, 'error', error.message, panelId || req.body.panelId);
   }
 });
 

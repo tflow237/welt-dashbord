@@ -11,7 +11,12 @@ const xuiPanelStore = require('./xuiPanelStore');
 const xuiInboundMobileProfiles = require('./xuiInboundMobileProfiles');
 const { createXuiApi } = require('./xuiApi');
 const { applyTrafficSample } = require('./xuiMetrics');
-const { parseQuotaGb, quotaGbToBytes, needsQuotaUnitRepair } = require('./xuiValues');
+const {
+  parseQuotaGb,
+  quotaGbToBytes,
+  quotaBytesToGb,
+  needsQuotaUnitRepair
+} = require('./xuiValues');
 const mobileIdentity = require('./mobileIdentity');
 const mobileProfileStore = require('./mobileProfileStore');
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -384,7 +389,8 @@ function getResellerImportPreview(panelId = 'default', nameOverrides = {}) {
       }
 
       const trackedByEmail = new Map(
-        db.prepare('SELECT email, reseller_id FROM xui_clients WHERE panel_id = ? AND deleted = 0')
+        db.prepare(`SELECT email, reseller_id, quota_gb, usage_gb
+                    FROM xui_clients WHERE panel_id = ? AND deleted = 0`)
           .all(panelId).map((account) => [account.email.toLowerCase(), account])
       );
       const resellers = db.prepare('SELECT id, username, protocols, mobile_profiles_json, data_quota_gb, max_users, xui_panel_id FROM resellers').all();
@@ -428,9 +434,28 @@ function getResellerImportPreview(panelId = 'default', nameOverrides = {}) {
         for (const client of group.clients) {
           const tracked = typeof client.email === 'string' && trackedByEmail.get(client.email.toLowerCase());
           const bytes = Number(client.totalGB) || 0;
+          const remoteQuotaGb = tracked && needsQuotaUnitRepair(client.totalGB, tracked.quota_gb)
+            ? tracked.quota_gb
+            : bytes > 0 ? bytes / (1024 ** 3) : null;
+          const trafficUp = Number(client.traffic && client.traffic.up);
+          const trafficDown = Number(client.traffic && client.traffic.down);
+          const remoteUsageGb = Number.isSafeInteger(trafficUp) && trafficUp >= 0
+            && Number.isSafeInteger(trafficDown) && trafficDown >= 0
+            ? (trafficUp + trafficDown) / (1024 ** 3)
+            : null;
+          const quotaMismatch = Boolean(tracked)
+            && (tracked.quota_gb == null ? null : Number(tracked.quota_gb)) !== remoteQuotaGb;
+          const usageMismatch = Boolean(tracked) && remoteUsageGb != null
+            && Math.abs((Number(tracked.usage_gb) || 0) - remoteUsageGb) > 1e-6;
           clientSummaries.push({
             email: client.email,
-            quotaGb: bytes > 0 ? bytes / (1024 ** 3) : null,
+            quotaGb: remoteQuotaGb,
+            usageGb: remoteUsageGb,
+            tflowQuotaGb: tracked && tracked.quota_gb != null ? Number(tracked.quota_gb) : null,
+            tflowUsageGb: tracked ? Number(tracked.usage_gb) || 0 : null,
+            isTracked: Boolean(tracked),
+            quotaMismatch,
+            usageMismatch,
             expiryDate: expiryDateFromXui(client.expiryTime),
             state: !tracked
               ? 'À importer'
@@ -488,6 +513,75 @@ function getResellerImportPreview(panelId = 'default', nameOverrides = {}) {
       });
     });
   });
+}
+
+async function getPanelSyncPreview(panelId = 'default') {
+  assertConfigured(panelId);
+  const remoteClients = await panels.getApi(panelId).listClients();
+  if (!Array.isArray(remoteClients)) throw new Error('Réponse 3x-ui invalide : liste des clients attendue.');
+
+  const remoteByEmail = new Map(
+    remoteClients
+      .filter((client) => typeof client.email === 'string')
+      .map((client) => [client.email.toLowerCase(), client])
+  );
+  const tracked = db.prepare(`
+    SELECT x.email, x.reseller_id, x.quota_gb, x.usage_gb, r.username AS reseller_username
+    FROM xui_clients x
+    LEFT JOIN resellers r ON r.id = x.reseller_id
+    WHERE x.panel_id = ? AND x.deleted = 0
+    ORDER BY r.username, x.email
+  `).all(panelId);
+
+  const accounts = tracked.map((account) => {
+    const remote = remoteByEmail.get(account.email.toLowerCase());
+    if (!remote) {
+      return {
+        ...account,
+        remoteFound: false,
+        quotaGb: null,
+        usageGb: null,
+        quotaMismatch: false,
+        usageMismatch: false
+      };
+    }
+
+    const rawQuotaBytes = Number(remote.totalGB);
+    const quotaGb = needsQuotaUnitRepair(remote.totalGB, account.quota_gb)
+      ? account.quota_gb
+      : quotaBytesToGb(rawQuotaBytes);
+    const up = Number(remote.traffic && remote.traffic.up);
+    const down = Number(remote.traffic && remote.traffic.down);
+    const usageGb = Number.isSafeInteger(up) && up >= 0 && Number.isSafeInteger(down) && down >= 0
+      ? (up + down) / (1024 ** 3)
+      : null;
+    const localQuotaGb = account.quota_gb == null ? null : Number(account.quota_gb);
+    const quotaMismatch = localQuotaGb !== quotaGb;
+    const usageMismatch = usageGb != null
+      && Math.abs((Number(account.usage_gb) || 0) - usageGb) > 1e-6;
+
+    return {
+      ...account,
+      remoteFound: true,
+      quotaGb,
+      usageGb,
+      quotaMismatch,
+      usageMismatch
+    };
+  });
+  const differences = accounts.filter((account) =>
+    account.remoteFound && (account.quotaMismatch || account.usageMismatch)
+  );
+
+  return {
+    accounts,
+    differences,
+    matchedCount: accounts.filter((account) => account.remoteFound).length,
+    missingCount: accounts.filter((account) => !account.remoteFound).length,
+    usageUnavailableCount: accounts.filter((account) => account.remoteFound && account.usageGb == null).length,
+    quotaMismatchCount: differences.filter((account) => account.quotaMismatch).length,
+    usageMismatchCount: differences.filter((account) => account.usageMismatch).length
+  };
 }
 
 async function importResellersByComment(comments, actor, panelId = 'default', nameOverrides = {}) {
@@ -614,7 +708,9 @@ async function validateEnabledVlessInboundIds(input, { required = true, panelId 
 async function refreshPanelUsage(panelId, force) {
   assertConfigured(panelId);
   const now = Date.now();
-  if (!force && now - (lastUsageRefreshByPanel.get(panelId) || 0) < 30000) return;
+  if (!force && now - (lastUsageRefreshByPanel.get(panelId) || 0) < 30000) {
+    return { syncedQuotaCount: 0, syncedUsageCount: 0 };
+  }
   const pending = usageRefreshPromisesByPanel.get(panelId);
   if (pending) return pending;
 
@@ -631,31 +727,60 @@ async function refreshPanelUsage(panelId, force) {
         .map((client) => [client.email.toLowerCase(), client])
     );
     const tracked = db.prepare('SELECT * FROM xui_clients WHERE panel_id = ? AND deleted = 0').all(panelId);
-    const repairedStatuses = new Map();
+    const syncedStatuses = new Map();
+    let syncedQuotaCount = 0;
+    let syncedUsageCount = 0;
     const today = new Date().toISOString().slice(0, 10);
     for (const account of tracked) {
       const remote = remoteByEmail.get(account.email.toLowerCase());
-      if (!remote || !needsQuotaUnitRepair(remote.totalGB, account.quota_gb)) continue;
+      if (!remote) continue;
 
+      const legacyQuotaRepair = needsQuotaUnitRepair(remote.totalGB, account.quota_gb);
+      const remoteQuotaGb = legacyQuotaRepair
+        ? account.quota_gb
+        : quotaBytesToGb(remote.totalGB);
+      const currentQuotaGb = account.quota_gb == null ? null : Number(account.quota_gb);
+      const quotaChanged = currentQuotaGb !== remoteQuotaGb;
       const trafficSample = applyTrafficSample(account, remote.traffic);
       const currentUsageGb = trafficSample
         ? trafficSample.usageGb
         : (Number(account.usage_gb) || 0);
       let status = account.status;
       const expiredByDate = account.expiry_date && account.expiry_date < today;
-      const exhausted = currentUsageGb >= account.quota_gb;
-      if (status === 'locked_expired' && !expiredByDate && !exhausted) status = 'active';
-
-      const patch = { totalGB: quotaGbToBytes(account.quota_gb) };
-      if (status !== account.status) patch.enable = status === 'active';
-      await panelApi.updateClient(account.email, JSON.parse(account.inbound_ids_json), patch);
-      if (status !== account.status) {
-        db.prepare('UPDATE xui_clients SET status = ? WHERE id = ?').run(status, account.id);
+      const exhausted = remoteQuotaGb != null && currentUsageGb >= remoteQuotaGb;
+      if (status === 'locked_expired') {
+        const reseller = db.prepare('SELECT status FROM resellers WHERE id = ?').get(account.reseller_id);
+        if (reseller && reseller.status === 'active' && !expiredByDate && !exhausted) status = 'active';
+      } else if (status === 'active' && (expiredByDate || exhausted)) {
+        status = 'locked_expired';
       }
-      audit.log('system', 'système (XUI)', 'xui_quota_unit_repair',
-        `Quota XUI corrigé en octets pour "${account.email}"`, account.reseller_id);
-      repairedStatuses.set(account.id, status);
-      remote.totalGB = patch.totalGB;
+
+      const patch = {};
+      if (legacyQuotaRepair) patch.totalGB = quotaGbToBytes(account.quota_gb);
+      if (status !== account.status) patch.enable = status === 'active';
+      if (Object.keys(patch).length) {
+        await panelApi.updateClient(account.email, JSON.parse(account.inbound_ids_json), patch);
+      }
+      if (legacyQuotaRepair) remote.totalGB = patch.totalGB;
+      if (quotaChanged || status !== account.status) {
+        db.prepare('UPDATE xui_clients SET quota_gb = ?, status = ? WHERE id = ?')
+          .run(remoteQuotaGb, status, account.id);
+      }
+      if (quotaChanged || legacyQuotaRepair) {
+        syncedQuotaCount += 1;
+        audit.log(
+          'system',
+          'système (XUI)',
+          legacyQuotaRepair ? 'xui_quota_unit_repair' : 'xui_quota_sync',
+          legacyQuotaRepair
+            ? `Quota 3x-ui corrigé en octets pour "${account.email}"`
+            : `Quota TFLOW synchronisé depuis 3x-ui pour "${account.email}" : ${remoteQuotaGb == null ? 'illimité' : `${remoteQuotaGb} Go`}`,
+          account.reseller_id
+        );
+      }
+      if (status !== account.status) {
+        syncedStatuses.set(account.id, status);
+      }
     }
 
     const updateUsage = db.prepare(`
@@ -674,7 +799,7 @@ async function refreshPanelUsage(panelId, force) {
           continue;
         }
 
-        const status = repairedStatuses.get(account.id) || (account.status === 'missing_remote'
+        const status = syncedStatuses.get(account.id) || (account.status === 'missing_remote'
           ? (remote.enable === false ? 'locked_manual' : 'active')
           : account.status);
         const traffic = remote.traffic;
@@ -685,16 +810,20 @@ async function refreshPanelUsage(panelId, force) {
 
         const sample = applyTrafficSample(account, traffic);
         if (!sample) continue;
+        if (Math.abs((Number(account.usage_gb) || 0) - sample.usageGb) > 1e-6) {
+          syncedUsageCount += 1;
+        }
         updateUsage.run(sample.usageGb, sample.lastUpBytes, sample.lastDownBytes, status, account.id);
       }
     });
     updateMany(tracked);
     lastUsageRefreshByPanel.set(panelId, Date.now());
+    return { syncedQuotaCount, syncedUsageCount };
   })();
 
   try {
     usageRefreshPromisesByPanel.set(panelId, refresh);
-    await refresh;
+    return await refresh;
   } finally {
     usageRefreshPromisesByPanel.delete(panelId);
   }
@@ -704,9 +833,13 @@ async function refreshUsage({ force = false, panelId } = {}) {
   const panelIds = panelId == null
     ? db.prepare('SELECT DISTINCT panel_id FROM xui_clients WHERE deleted = 0').all().map((row) => row.panel_id)
     : [String(panelId)];
+  const result = { syncedQuotaCount: 0, syncedUsageCount: 0 };
   for (const id of panelIds) {
-    await refreshPanelUsage(id, force);
+    const panelResult = await refreshPanelUsage(id, force);
+    result.syncedQuotaCount += panelResult.syncedQuotaCount;
+    result.syncedUsageCount += panelResult.syncedUsageCount;
   }
+  return result;
 }
 
 function parseExpiryDate(value) {
@@ -1131,6 +1264,7 @@ module.exports = {
   getAllowedInboundIds,
   getAllowedMobileProfiles,
   getResellerImportPreview,
+  getPanelSyncPreview,
   importResellersByComment,
   validateEnabledVlessInboundIds,
   listAccounts,
